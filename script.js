@@ -1,0 +1,2365 @@
+(async function () {
+"use strict";
+const modules = Object.create(null);
+modules.config = (() => {
+const APP = Object.freeze({
+  name: 'くらしノート',
+  locale: 'ja-JP',
+  timeZone: 'Asia/Tokyo',
+  currency: 'JPY',
+  storageName: 'kurashi-note-ledger-v1',
+  schema: 1,
+  firstYear: 1900,
+  lastYear: 2099,
+  maxAmount: 999_999_999,
+  maxTransactions: 30_000,
+  maxFileBytes: 16 * 1024 * 1024,
+  sourcePage: null,
+});
+
+const PALETTE = {
+  forest: { label: '深緑', solid: '#25634d', tint: '#e7f1ea' },
+  sage: { label: '若草', solid: '#6f946f', tint: '#eaf2e6' },
+  amber: { label: '山吹', solid: '#c18135', tint: '#fbefdb' },
+  clay: { label: '朱色', solid: '#c16a54', tint: '#f9e9e2' },
+  blue: { label: '藍色', solid: '#557b9e', tint: '#e9f0f7' },
+  plum: { label: '藤色', solid: '#826b9f', tint: '#efeaf7' },
+  aqua: { label: '青緑', solid: '#4e8986', tint: '#e5f1ef' },
+  slate: { label: '灰色', solid: '#68746f', tint: '#edf0ed' },
+};
+
+const ACCENTS = {
+  forest: { label: 'フォレスト', solid: '#1f654d', dark: '#154b3a', soft: '#e8f2eb' },
+  ocean: { label: 'オーシャン', solid: '#216479', dark: '#194c5d', soft: '#e5f2f6' },
+  violet: { label: 'アメジスト', solid: '#65518c', dark: '#49376d', soft: '#f0ebf7' },
+};
+
+const CATEGORIES = [
+  { id: 'food', name: '食費', type: 'expense', icon: 'utensils', color: 'sage' },
+  { id: 'housing', name: '住居費', type: 'expense', icon: 'house', color: 'forest' },
+  { id: 'utility', name: '光熱・通信', type: 'expense', icon: 'bolt', color: 'amber' },
+  { id: 'daily', name: '日用品', type: 'expense', icon: 'basket', color: 'clay' },
+  { id: 'fun', name: '趣味・交際', type: 'expense', icon: 'sparkles', color: 'plum' },
+  { id: 'transport', name: '交通費', type: 'expense', icon: 'train', color: 'blue' },
+  { id: 'health', name: '医療・健康', type: 'expense', icon: 'heart', color: 'aqua' },
+  { id: 'other', name: 'その他の支出', type: 'expense', icon: 'tag', color: 'slate' },
+  { id: 'salary', name: '給与', type: 'income', icon: 'briefcase', color: 'forest' },
+  { id: 'side', name: '副収入', type: 'income', icon: 'sparkles', color: 'amber' },
+  { id: 'other-income', name: 'その他の収入', type: 'income', icon: 'tag', color: 'blue' },
+];
+
+const ACCOUNT_TYPES = {
+  bank: { label: '銀行口座', icon: 'bank', color: 'forest' },
+  cash: { label: '現金', icon: 'wallet', color: 'amber' },
+  card: { label: 'クレジットカード', icon: 'card', color: 'plum' },
+  ewallet: { label: '電子マネー', icon: 'phone', color: 'blue' },
+  other: { label: 'その他', icon: 'coins', color: 'slate' },
+};
+
+const ACCOUNTS = [
+  { id: 'bank', name: 'メイン口座', type: 'bank', opening: 0, color: 'forest' },
+  { id: 'cash', name: '現金', type: 'cash', opening: 0, color: 'amber' },
+  { id: 'card', name: 'クレジットカード', type: 'card', opening: 0, color: 'plum' },
+];
+
+const KINDS = { expense: '支出', income: '収入', transfer: '振替', refund: '返金' };
+const FREQUENCIES = { monthly: '毎月', weekly: '毎週', yearly: '毎年' };
+const CATEGORY_ICONS = ['tag', 'utensils', 'house', 'bolt', 'basket', 'sparkles', 'train', 'heart', 'briefcase', 'graduation', 'coffee', 'gift', 'phone', 'leaf', 'pet', 'coins'];
+
+const NAVIGATION = [
+  { id: 'dashboard', name: 'ダッシュボード', icon: 'dashboard' },
+  { id: 'transactions', name: '取引一覧', icon: 'list' },
+  { id: 'budgets', name: '予算管理', icon: 'target' },
+  { id: 'reports', name: 'レポート', icon: 'chart' },
+  { id: 'accounts', name: '口座管理', icon: 'wallet' },
+  { id: 'recurring', name: '定期取引', icon: 'repeat' },
+  { id: 'settings', name: '設定', icon: 'settings' },
+];
+
+return { APP, PALETTE, ACCENTS, CATEGORIES, ACCOUNT_TYPES, ACCOUNTS, KINDS, FREQUENCIES, CATEGORY_ICONS, NAVIGATION };
+})();
+modules.icons = (() => {
+const symbols = {
+  "dashboard": "▦",
+  "list": "▤",
+  "target": "◎",
+  "chart": "▥",
+  "wallet": "▣",
+  "repeat": "↻",
+  "settings": "⚙",
+  "shield": "◈",
+  "eye": "◉",
+  "eye-off": "◌",
+  "plus": "+",
+  "calendar": "▦",
+  "left": "‹",
+  "right": "›",
+  "down": "⌄",
+  "arrow-in": "↗",
+  "arrow-out": "↙",
+  "transfer": "⇄",
+  "equal": "=",
+  "utensils": "食",
+  "house": "家",
+  "bolt": "電",
+  "basket": "買",
+  "sparkles": "✧",
+  "train": "鉄",
+  "heart": "♥",
+  "tag": "◇",
+  "briefcase": "仕",
+  "bank": "銀",
+  "card": "▰",
+  "phone": "▯",
+  "coins": "¥",
+  "graduation": "学",
+  "coffee": "茶",
+  "gift": "贈",
+  "leaf": "葉",
+  "pet": "足",
+  "lock": "鍵",
+  "flask": "試",
+  "close": "×",
+  "search": "⌕",
+  "filter": "≡",
+  "more": "⋯",
+  "edit": "✎",
+  "duplicate": "▣",
+  "trash": "−",
+  "download": "↓",
+  "upload": "↑",
+  "check": "✓",
+  "info": "ⓘ",
+  "archive": "▤",
+  "menu": "☰",
+  "key": "⚿",
+  "file": "▧",
+  "palette": "◉",
+  "pie-chart": "◔",
+  "inbox": "▱",
+  "moon": "☾"
+};
+
+function icon(name, size = 20) {
+  const symbol = Object.hasOwn(symbols, name) ? symbols[name] : symbols.tag;
+  return `<svg class="icon" width="${size}" height="${size}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><text x="12" y="12" text-anchor="middle" dominant-baseline="central" font-size="19" fill="currentColor">${symbol}</text></svg>`;
+}
+
+return { icon };
+})();
+modules.ledger = (() => {
+const { APP, ACCENTS, ACCOUNTS, ACCOUNT_TYPES, CATEGORIES, CATEGORY_ICONS, FREQUENCIES, KINDS, PALETTE } = modules.config;
+
+const DAY = 86_400_000;
+const ID = /^[a-zA-Z0-9_-]{1,72}$/;
+const ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
+const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
+const own = (dict, key) => typeof key === 'string' && Object.hasOwn(dict, key);
+const list = (value, limit) => Array.isArray(value) && value.length <= limit;
+const goodText = (value, max, required = false) => typeof value === 'string' && value.length <= max && (!required || value.trim().length > 0);
+const goodId = value => typeof value === 'string' && ID.test(value);
+const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const goodAmount = (amount, min = 1) => Number.isSafeInteger(amount) && amount >= min && amount <= APP.maxAmount;
+const isoTime = date => Date.parse(date + 'T00:00:00Z');
+
+function todayISO(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en', {
+    timeZone: APP.timeZone, year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now);
+  const get = part => parts.find(item => item.type === part).value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+function validDate(value) {
+  if (typeof value !== 'string' || !ISO.test(value)) return false;
+  const year = Number(value.slice(0, 4));
+  const time = isoTime(value);
+  return year >= APP.firstYear && year <= APP.lastYear && Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === value;
+}
+
+function validMonth(value) {
+  return typeof value === 'string' && MONTH.test(value) && validDate(value + '-01');
+}
+
+function shiftMonth(month, delta) {
+  const [year, number] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, number - 1 + delta, 1)).toISOString().slice(0, 7);
+}
+
+function monthEnd(month) {
+  return new Date(isoTime(shiftMonth(month, 1) + '-01') - DAY).toISOString().slice(0, 10);
+}
+
+function recentMonths(month, count) {
+  return Array.from({ length: count }, (_, index) => shiftMonth(month, index + 1 - count));
+}
+
+function inputAmount(input, signed = false) {
+  const value = String(input).normalize('NFKC').trim().replace(/^[¥￥]/, '').replaceAll(',', '').replaceAll('−', '-');
+  if (!/^-?\d{1,9}$/.test(value)) return null;
+  const amount = Number(value);
+  return goodAmount(amount, signed ? -APP.maxAmount : 1) ? amount : null;
+}
+
+function parseTags(input) {
+  return [...new Set(input.split(/[,、，]/u).map(tag => tag.trim()).filter(Boolean))];
+}
+
+function newLedger() {
+  return {
+    version: APP.schema,
+    title: APP.name,
+    preferences: { accent: 'forest', startView: 'dashboard' },
+    categories: CATEGORIES.map(item => ({ ...item, archived: false })),
+    accounts: ACCOUNTS.map(item => ({ ...item, archived: false })),
+    transactions: [],
+    budgets: [],
+    rules: [],
+    skipped: [],
+  };
+}
+
+function validateLedger(raw) {
+  if (!isRecord(raw) || raw.version !== APP.schema) throw new Error('対応していない家計簿データの形式です。');
+  const invalid = message => { throw new Error(message); };
+  if (!goodText(raw.title, 32, true) || !isRecord(raw.preferences) || !own(ACCENTS, raw.preferences.accent)
+    || !['dashboard', 'transactions'].includes(raw.preferences.startView)) {
+    invalid('家計簿の設定を読み込めません。');
+  }
+  if (!list(raw.categories, 250) || !list(raw.accounts, 100) || !list(raw.transactions, APP.maxTransactions)
+    || !list(raw.budgets, 30_000) || !list(raw.rules, 300) || !list(raw.skipped, 30_000)) {
+    invalid('家計簿データの構成または件数に問題があります。');
+  }
+
+  function names(items, check, fields, message) {
+    const ids = new Set();
+    const seenNames = new Set();
+    return items.map(item => {
+      if (!isRecord(item) || !goodId(item.id) || ids.has(item.id) || !goodText(item.name, 48, true)
+        || typeof item.archived !== 'boolean' || !own(PALETTE, item.color) || !check(item)) invalid(message);
+      const scope = fields.includes('icon') ? item.type + '/' : '';
+      const normalizedName = scope + item.name.normalize('NFKC').toLowerCase();
+      if (seenNames.has(normalizedName)) invalid(message);
+      seenNames.add(normalizedName);
+      ids.add(item.id);
+      return Object.fromEntries(fields.map(field => [field, item[field]]));
+    });
+  }
+  const categories = names(raw.categories, item => ['expense', 'income'].includes(item.type) && CATEGORY_ICONS.includes(item.icon),
+    ['id', 'name', 'archived', 'type', 'color', 'icon'], 'カテゴリの形式に問題があります。');
+  const accounts = names(raw.accounts, item => own(ACCOUNT_TYPES, item.type) && goodAmount(item.opening, -APP.maxAmount),
+    ['id', 'name', 'archived', 'type', 'color', 'opening'], '口座の形式に問題があります。');
+  const categoryMap = new Map(categories.map(item => [item.id, item]));
+  const accountIds = new Set(accounts.map(item => item.id));
+  const keyValid = key => typeof key === 'string' && goodId(key.split('/')[0]) && key.split('/').length === 2 && validDate(key.split('/')[1]);
+  function movement(row) {
+    if (!isRecord(row) || !goodId(row.id) || !own(KINDS, row.kind) || !goodAmount(row.amount)
+      || !accountIds.has(row.account) || !goodText(row.title, 80) || !goodText(row.note, 500)
+      || !list(row.tags, 12) || !row.tags.every(tag => goodText(tag, 24, true))) return false;
+    if (row.kind === 'transfer') return accountIds.has(row.to) && row.to !== row.account && row.category === '';
+    return row.to === '' && categoryMap.get(row.category)?.type === (row.kind === 'income' ? 'income' : 'expense');
+  }
+  function movementFields(row) {
+    return {
+      id: row.id, kind: row.kind, amount: row.amount, title: row.title, note: row.note,
+      account: row.account, to: row.to, category: row.category, tags: [...new Set(row.tags)],
+    };
+  }
+
+  const transactionIds = new Set();
+  const recordedKeys = new Set();
+  const transactions = raw.transactions.map(row => {
+    if (!movement(row) || !validDate(row.date) || transactionIds.has(row.id)
+      || (row.scheduledKey !== '' && (!keyValid(row.scheduledKey) || recordedKeys.has(row.scheduledKey)))) {
+      invalid('取引データの形式に問題があります。');
+    }
+    transactionIds.add(row.id);
+    if (row.scheduledKey) recordedKeys.add(row.scheduledKey);
+    return { ...movementFields(row), date: row.date, scheduledKey: row.scheduledKey };
+  });
+  const budgetKeys = new Set();
+  const budgets = raw.budgets.map(row => {
+    if (!isRecord(row) || !validMonth(row.month) || !goodAmount(row.amount)
+      || (row.category !== '' && categoryMap.get(row.category)?.type !== 'expense')
+      || budgetKeys.has(row.month + '/' + row.category)) invalid('予算の形式に問題があります。');
+    budgetKeys.add(row.month + '/' + row.category);
+    return { month: row.month, category: row.category, amount: row.amount };
+  });
+  const ruleIds = new Set();
+  const rules = raw.rules.map(row => {
+    if (!movement(row) || !goodText(row.title, 80, true) || !validDate(row.start) || !own(FREQUENCIES, row.frequency)
+      || (row.end !== '' && (!validDate(row.end) || row.end < row.start))
+      || typeof row.paused !== 'boolean' || ruleIds.has(row.id)) invalid('定期取引の形式に問題があります。');
+    ruleIds.add(row.id);
+    return { ...movementFields(row), start: row.start, end: row.end, paused: row.paused, frequency: row.frequency };
+  });
+  const skipped = new Set();
+  for (const key of raw.skipped) {
+    if (!keyValid(key) || skipped.has(key) || recordedKeys.has(key)) invalid('定期取引の記録状態に問題があります。');
+    skipped.add(key);
+  }
+  return {
+    version: APP.schema, title: raw.title,
+    preferences: { accent: raw.preferences.accent, startView: raw.preferences.startView },
+    categories, accounts, transactions, budgets, rules, skipped: [...skipped],
+  };
+}
+
+function maps(ledger) {
+  return {
+    categories: new Map(ledger.categories.map(item => [item.id, item])),
+    accounts: new Map(ledger.accounts.map(item => [item.id, item])),
+  };
+}
+
+function monthTotals(transactions, month) {
+  let income = 0;
+  let grossExpense = 0;
+  let refunds = 0;
+  const byCategory = new Map();
+  for (const row of transactions) {
+    if (!row.date.startsWith(month) || row.kind === 'transfer') continue;
+    if (row.kind === 'income') {
+      income += row.amount;
+      continue;
+    }
+    const refund = row.kind === 'refund';
+    if (refund) refunds += row.amount;
+    else grossExpense += row.amount;
+    byCategory.set(row.category, (byCategory.get(row.category) || 0) + (refund ? -row.amount : row.amount));
+  }
+  const expense = grossExpense - refunds;
+  return { income, expense, net: income - expense, grossExpense, refunds, byCategory };
+}
+
+function balances(ledger, upTo) {
+  const values = new Map(ledger.accounts.map(account => [account.id, account.opening]));
+  for (const row of ledger.transactions) {
+    if (row.date > upTo) continue;
+    const direction = row.kind === 'income' || row.kind === 'refund' ? 1 : -1;
+    values.set(row.account, values.get(row.account) + direction * row.amount);
+    if (row.kind === 'transfer') values.set(row.to, values.get(row.to) + row.amount);
+  }
+  return values;
+}
+
+function budgetStatus(ledger, month, totals) {
+  const items = ledger.budgets.filter(row => row.month === month);
+  const explicit = items.find(row => row.category === '');
+  const categories = items.filter(row => row.category !== '').map(row => ({
+    ...row, used: totals.byCategory.get(row.category) ?? 0,
+  }));
+  const amount = explicit?.amount ?? categories.reduce((sum, row) => sum + row.amount, 0);
+  return { amount, used: totals.expense, explicit: explicit?.amount ?? null, categories };
+}
+
+function dueDates(rule, month) {
+  const first = month + '-01';
+  const last = monthEnd(month);
+  if (rule.start > last || (rule.end && rule.end < first)) return [];
+  const candidates = [];
+  if (rule.frequency === 'weekly') {
+    const offset = Math.max(0, Math.ceil((isoTime(first) - isoTime(rule.start)) / (7 * DAY)));
+    for (let time = isoTime(rule.start) + offset * 7 * DAY; time <= isoTime(last); time += 7 * DAY) {
+      candidates.push(new Date(time).toISOString().slice(0, 10));
+    }
+  } else if (rule.frequency === 'monthly' || rule.start.slice(5, 7) === month.slice(5, 7)) {
+    const day = Math.min(Number(rule.start.slice(8)), Number(last.slice(8)));
+    candidates.push(month + '-' + String(day).padStart(2, '0'));
+  }
+  return candidates.filter(date => date >= rule.start && (!rule.end || date <= rule.end));
+}
+
+function scheduledRows(ledger, month, today) {
+  const recorded = new Set(ledger.transactions.map(row => row.scheduledKey).filter(Boolean));
+  const skipped = new Set(ledger.skipped);
+  const refs = maps(ledger);
+  return ledger.rules.flatMap(rule => dueDates(rule, month).map(date => {
+    const key = rule.id + '/' + date;
+    const inactive = refs.accounts.get(rule.account)?.archived || refs.accounts.get(rule.to)?.archived || refs.categories.get(rule.category)?.archived;
+    let status = 'due';
+    if (recorded.has(key)) status = 'recorded';
+    else if (skipped.has(key)) status = 'skipped';
+    else if (rule.paused || inactive) status = 'paused';
+    else if (date > today) status = 'upcoming';
+    return { key, rule, date, status };
+  })).sort((a, b) => a.date.localeCompare(b.date) || a.rule.title.localeCompare(b.rule.title, APP.locale));
+}
+
+function transactionFromSchedule(item, id) {
+  const { kind, amount, title, note, account, to, category, tags } = item.rule;
+  return { id, kind, amount, title, note, account, to, category, tags, date: item.date, scheduledKey: item.key };
+}
+
+return { todayISO, validDate, validMonth, shiftMonth, monthEnd, recentMonths, inputAmount, parseTags, newLedger, validateLedger, maps, monthTotals, balances, budgetStatus, dueDates, scheduledRows, transactionFromSchedule };
+})();
+modules.sample = (() => {
+const { newLedger, shiftMonth, monthEnd } = modules.ledger;
+
+function sampleLedger(today) {
+  const data = newLedger();
+  const current = today.slice(0, 7);
+  const day = Number(today.slice(8));
+  const bank = data.accounts.find(row => row.id === 'bank' && row.type === 'bank');
+  const cash = data.accounts.find(row => row.id === 'cash' && row.type === 'cash');
+  const card = data.accounts.find(row => row.id === 'card' && row.type === 'card');
+  const expected = { food: 'expense', housing: 'expense', utility: 'expense', daily: 'expense',
+    fun: 'expense', transport: 'expense', health: 'expense', other: 'expense', salary: 'income', side: 'income' };
+  if (!bank || !cash || !card || !Object.entries(expected).every(([id, type]) =>
+    data.categories.some(row => row.id === id && row.type === type))) return data;
+  cash.opening = 50_000;
+  let counter = 0;
+  function add(month, date, kind, category, title, amount, account = 'card', to = '') {
+    const max = month === current ? day : Number(monthEnd(month).slice(8));
+    const clamped = Math.max(1, Math.min(date, max));
+    data.transactions.push({
+      id: 'sample-' + String(++counter).padStart(3, '0'), date: month + '-' + String(clamped).padStart(2, '0'),
+      kind, category, title, amount, account, to, note: '', tags: [], scheduledKey: '',
+    });
+  }
+  const past = [
+    [322_400, 251_800], [349_000, 224_600], [337_800, 266_300], [362_000, 237_500], [365_000, 261_200],
+  ];
+  for (const [index, [income, expense]] of past.entries()) {
+    const month = shiftMonth(current, index - past.length);
+    add(month, 20, 'income', 'salary', '給与振込', income, 'bank');
+    add(month, 1, 'expense', 'housing', '家賃', 84_000, 'bank');
+    add(month, 12, 'expense', 'food', '食料品・外食', 50_000 + index * 1_120);
+    add(month, 15, 'expense', 'utility', '光熱費・通信費', 28_600, 'bank');
+    add(month, 22, 'expense', 'daily', '生活用品', 26_000);
+    add(month, 27, 'expense', 'fun', '趣味・レジャー', expense - 188_600 - index * 1_120);
+    add(month, 28, 'transfer', '', 'カード引き落とし', 100_000, 'bank', 'card');
+  }
+  add(current, 1, 'expense', 'housing', '家賃', 84_000, 'bank');
+  add(current, 3, 'expense', 'food', '週末の食料品', 18_340);
+  add(current, 4, 'expense', 'transport', '定期券・電車代', 13_710, 'cash');
+  add(current, 6, 'expense', 'health', 'クリニック', 12_000, 'cash');
+  add(current, 7, 'expense', 'daily', 'ドラッグストア', 8_760);
+  add(current, 8, 'expense', 'other', '手数料・雑費', 5_300, 'bank');
+  add(current, 9, 'expense', 'utility', '電気・ガス・通信費', 28_600, 'bank');
+  add(current, 11, 'expense', 'food', '食料品まとめ買い', 21_940);
+  add(current, 12, 'expense', 'fun', '映画・外食', 17_380);
+  add(current, 13, 'expense', 'daily', '生活用品の補充', 10_540);
+  add(current, 14, 'expense', 'food', 'ランチとカフェ', 5_300, 'cash');
+  add(current, 15, 'income', 'side', 'デザインの副収入', 29_000, 'bank');
+  add(current, Math.max(1, day - 9), 'transfer', '', 'カード引き落とし', 180_000, 'bank', 'card');
+  add(current, Math.max(1, day - 6), 'expense', 'transport', '交通系ICチャージ', 1_500, 'cash');
+  add(current, Math.max(1, day - 4), 'expense', 'fun', '書籍・雑誌', 3_820);
+  add(current, Math.max(1, day - 3), 'income', 'salary', '給与振込', 356_000, 'bank');
+  add(current, Math.max(1, day - 2), 'expense', 'daily', '無印良品', 4_380);
+  add(current, Math.max(1, day - 1), 'expense', 'food', 'スーパーマーケット', 7_280);
+
+  // Set the starting balance so the illustrative final balance is consistent with every movement.
+  const net = data.transactions.reduce((sum, row) => sum + (row.kind === 'income' ? row.amount : row.kind === 'expense' ? -row.amount : 0), 0);
+  bank.opening = 1_284_560 - data.accounts.filter(row => row.id !== bank.id).reduce((sum, row) => sum + row.opening, 0) - net;
+  const budgetAmounts = { food: 65_000, housing: 90_000, utility: 35_000, daily: 30_000, fun: 28_000, transport: 20_000, health: 20_000, other: 12_000 };
+  data.budgets = [shiftMonth(current, -1), current].flatMap(month =>
+    Object.entries(budgetAmounts).map(([category, amount]) => ({ month, category, amount })));
+  data.rules = [
+    { id: 'sample-rule-rent', kind: 'expense', amount: 84_000, title: '家賃', note: '', account: 'bank', to: '', category: 'housing', tags: [], start: shiftMonth(current, -5) + '-01', end: '', frequency: 'monthly', paused: false },
+    { id: 'sample-rule-salary', kind: 'income', amount: 356_000, title: '給与振込', note: '', account: 'bank', to: '', category: 'salary', tags: [], start: shiftMonth(current, -5) + '-25', end: '', frequency: 'monthly', paused: false },
+  ];
+  const rent = data.transactions.find(row => row.date.startsWith(current) && row.category === 'housing');
+  rent.scheduledKey = 'sample-rule-rent/' + current + '-01';
+  return data;
+}
+
+return { sampleLedger };
+})();
+modules.csv = (() => {
+const { APP, KINDS } = modules.config;
+const { inputAmount, parseTags, validDate } = modules.ledger;
+
+const HEADERS = ['日付', '種別', '金額', 'カテゴリ', '口座', '振替先', '内容', 'メモ', 'タグ'];
+const ALIASES = {
+  date: ['日付', '取引日', 'date'],
+  kind: ['種別', '取引種別', 'type', 'kind'],
+  amount: ['金額', 'amount'],
+  category: ['カテゴリ', 'カテゴリー', 'category'],
+  account: ['口座', 'account'],
+  to: ['振替先', 'to', 'destination'],
+  title: ['内容', '摘要', 'title', 'payee'],
+  note: ['メモ', 'note', 'memo'],
+  tags: ['タグ', 'tags'],
+};
+const RISKY_CELL = /^(?:\s*[=+@\-＝＋＠－]|[\t\r\n])/u;
+const clean = text => text.trim();
+const quoted = value => '"' + value.replaceAll('"', '""') + '"';
+
+function safeCell(value) {
+  if (typeof value === 'number') return String(value);
+  return quoted(RISKY_CELL.test(value) || value.startsWith("'") ? "'" + value : value);
+}
+
+function readCell(value, fromNativeFile) {
+  if (fromNativeFile && value.startsWith("'") && (value[1] === "'" || RISKY_CELL.test(value.slice(1)))) return value.slice(1);
+  return value;
+}
+
+function exportCsv(rows, refs) {
+  const body = rows.map(row => [
+    row.date, KINDS[row.kind], row.amount, refs.categories.get(row.category)?.name ?? '',
+    refs.accounts.get(row.account)?.name ?? '', refs.accounts.get(row.to)?.name ?? '',
+    row.title, row.note, row.tags.join(','),
+  ].map(safeCell).join(','));
+  return '\uFEFF' + [HEADERS.join(','), ...body].join('\r\n') + '\r\n';
+}
+
+function readCsv(text) {
+  const content = text.replace(/^\uFEFF/u, '');
+  const output = [];
+  let fields = [];
+  let field = '';
+  let state = 'start';
+  let line = 1;
+  let rowLine = 1;
+  function finishField() {
+    fields.push(field);
+    if (fields.length > 64) throw new Error(`${rowLine}行目の列数が多すぎます。`);
+    field = '';
+    state = 'start';
+  }
+  function finishRow() {
+    finishField();
+    if (fields.some(value => value.trim())) output.push({ fields, line: rowLine });
+    if (output.length > APP.maxTransactions + 1) throw new Error('CSVの取引件数が上限を超えています。');
+    fields = [];
+  }
+  for (let index = 0; index < content.length; index++) {
+    const character = content[index];
+    if (state === 'quoted') {
+      if (character === '"' && content[index + 1] === '"') {
+        field += '"';
+        index++;
+      } else if (character === '"') state = 'closed';
+      else {
+        field += character;
+        if (character === '\n' || (character === '\r' && content[index + 1] !== '\n')) line++;
+      }
+    } else if (character === ',') finishField();
+    else if (character === '\n' || character === '\r') {
+      finishRow();
+      if (character === '\r' && content[index + 1] === '\n') index++;
+      rowLine = ++line;
+    } else if (state === 'start' && character === '"') state = 'quoted';
+    else {
+      if (character === '"' || state === 'closed') throw new Error(`${line}行目の引用符の形式を確認してください。`);
+      field += character;
+      state = 'text';
+    }
+    if (field.length > 8_192) throw new Error(`${rowLine}行目に長すぎるセルがあります。`);
+  }
+  if (state === 'quoted') throw new Error(`${rowLine}行目の引用符が閉じられていません。`);
+  if (fields.length || field || state === 'closed') finishRow();
+  return output;
+}
+
+function normalizeDate(value) {
+  const parts = value.normalize('NFKC').match(/^(\d{4})[\/.-](\d{1,2})[\/.-](\d{1,2})$/u);
+  return parts ? [parts[1], parts[2].padStart(2, '0'), parts[3].padStart(2, '0')].join('-') : value;
+}
+
+function identity(row) {
+  return JSON.stringify([row.date, row.kind, row.amount, row.category, row.account, row.to, row.title, row.note, [...row.tags].sort()]);
+}
+
+function previewCsv(content, ledger) {
+  const parsed = readCsv(content);
+  if (parsed.length < 2) throw new Error('ヘッダーと1件以上の取引を含むCSVを選んでください。');
+  const header = parsed[0].fields.map(value => clean(value).toLowerCase());
+  const fromNativeFile = HEADERS.every((label, index) => header[index] === label);
+  const columns = Object.fromEntries(Object.entries(ALIASES).map(([key, labels]) => [key, header.findIndex(value => labels.includes(value))]));
+  if (['date', 'kind', 'amount', 'account'].some(key => columns[key] === -1)) {
+    throw new Error('CSVには日付、種別、金額、口座の列が必要です。空のCSVテンプレートも利用できます。');
+  }
+  const kindLookup = new Map(Object.entries(KINDS).flatMap(([key, value]) => [[key, key], [value, key]]));
+  const accountLookup = new Map(ledger.accounts.map(row => [row.name, row]));
+  const categoryLookup = new Map(ledger.categories.map(row => [row.type + '/' + row.name, row]));
+  const seen = new Set(ledger.transactions.map(identity));
+  const rows = [];
+  const errors = [];
+  let duplicates = 0;
+  for (const row of parsed.slice(1)) {
+    const get = key => clean(readCell(row.fields[columns[key]] ?? '', fromNativeFile));
+    const date = normalizeDate(get('date'));
+    const kind = kindLookup.get(get('kind').toLowerCase());
+    const amount = inputAmount(get('amount'));
+    const account = accountLookup.get(get('account'));
+    const to = kind === 'transfer' ? accountLookup.get(get('to')) : null;
+    const category = kind !== 'transfer' ? categoryLookup.get((kind === 'income' ? 'income' : 'expense') + '/' + get('category')) : null;
+    const title = get('title');
+    const note = readCell(row.fields[columns.note] ?? '', fromNativeFile);
+    const tags = parseTags(get('tags'));
+    let issue = '';
+    if (row.fields.length !== header.length) issue = 'ヘッダーと列数が一致しません。';
+    else if (!validDate(date)) issue = '日付が無効です。';
+    else if (!kind) issue = '種別を支出・収入・振替・返金のいずれかに指定してください。';
+    else if (amount === null) issue = '金額には1円以上の整数を指定してください。';
+    else if (!account) issue = '登録済みの口座名を指定してください。';
+    else if (kind === 'transfer' && (!to || to.id === account.id)) issue = '別の登録済み口座を振替先に指定してください。';
+    else if (kind !== 'transfer' && !category) issue = '種別に対応する登録済みカテゴリを指定してください。';
+    else if (title.length > 80 || note.length > 500 || tags.length > 12 || tags.some(tag => tag.length > 24)) issue = '内容・メモ・タグの長さを確認してください。';
+    if (issue) {
+      errors.push(`${row.line}行目 — ${issue}`);
+      continue;
+    }
+    const entry = { date, kind, amount, category: category?.id ?? '', account: account.id, to: to?.id ?? '', title, note, tags, scheduledKey: '' };
+    const fingerprint = identity(entry);
+    if (seen.has(fingerprint)) duplicates++;
+    else {
+      rows.push(entry);
+      seen.add(fingerprint);
+    }
+  }
+  return { rows, duplicates, errors, count: parsed.length - 1 };
+}
+
+function csvTemplate() {
+  return '\uFEFF' + HEADERS.join(',') + '\r\n';
+}
+
+return { exportCsv, readCsv, previewCsv, csvTemplate };
+})();
+modules.vault = (() => {
+const { APP } = modules.config;
+const { validateLedger } = modules.ledger;
+
+const ROUNDS = 600_000;
+const FORMAT = 'kurashi-note-encrypted';
+const encoder = new TextEncoder();
+const decoder = new TextDecoder('utf-8', { fatal: true });
+const MAX_PAYLOAD = Math.floor((APP.maxFileBytes - 1_024) * 3 / 4);
+const random = size => globalThis.crypto.getRandomValues(new Uint8Array(size));
+const storageError = () => new Error('このブラウザーに保存できませんでした。ストレージの利用設定と空き容量を確認してください。');
+
+class RevisionConflict extends Error {
+  constructor() {
+    super('別のタブで家計簿が更新されました。この変更は未保存です。ページを開き直してから、再度お試しください。');
+  }
+}
+
+function requireCrypto() {
+  if (!globalThis.crypto?.subtle) throw new Error('このブラウザーでは暗号化を利用できません。最新版の Chrome または Edge でHTMLファイルを開くか、HTTPS / localhost で開いてください。');
+}
+
+function encodeBytes(bytes) {
+  let string = '';
+  for (let index = 0; index < bytes.length; index += 16_384) {
+    string += String.fromCharCode(...bytes.subarray(index, index + 16_384));
+  }
+  return btoa(string);
+}
+
+function decodeBytes(value, expectedLength) {
+  if (typeof value !== 'string' || value.length > APP.maxFileBytes) throw new Error('暗号化データの形式に問題があります。');
+  let binary;
+  try {
+    binary = atob(value);
+  } catch {
+    throw new Error('暗号化データの形式に問題があります。');
+  }
+  if (expectedLength !== undefined && binary.length !== expectedLength) throw new Error('暗号化データの形式に問題があります。');
+  return Uint8Array.from(binary, character => character.charCodeAt(0));
+}
+
+function checkPassphrase(passphrase) {
+  const length = [...passphrase].length;
+  if (length < 12 || length > 256 || !passphrase.trim()) throw new Error('パスフレーズは12〜256文字で入力してください。');
+}
+
+async function deriveKey(passphrase, salt = null) {
+  requireCrypto();
+  checkPassphrase(passphrase);
+  const saltBytes = salt ? decodeBytes(salt, 16) : random(16);
+  const passwordBytes = encoder.encode(passphrase);
+  try {
+    const base = await crypto.subtle.importKey('raw', passwordBytes, 'PBKDF2', false, ['deriveKey']);
+    const key = await crypto.subtle.deriveKey(
+      { name: 'PBKDF2', salt: saltBytes, iterations: ROUNDS, hash: 'SHA-256' },
+      base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'],
+    );
+    return { key, salt: encodeBytes(saltBytes) };
+  } finally {
+    passwordBytes.fill(0);
+  }
+}
+
+function aad(purpose, rev) {
+  return encoder.encode(FORMAT + '/1/' + purpose + '/' + rev);
+}
+
+async function sealLedger(ledger, material, purpose = 'vault') {
+  const plaintext = encoder.encode(JSON.stringify(ledger));
+  if (plaintext.length > MAX_PAYLOAD) throw new Error('保存サイズの上限に達しました。エクスポートで記録を保管してください。');
+  const iv = random(12);
+  const rev = crypto.randomUUID();
+  try {
+    const ciphertext = await crypto.subtle.encrypt(
+      { name: 'AES-GCM', iv, additionalData: aad(purpose, rev), tagLength: 128 },
+      material.key, plaintext,
+    );
+    return { format: FORMAT, version: 1, purpose, rev, salt: material.salt, iv: encodeBytes(iv), data: encodeBytes(new Uint8Array(ciphertext)) };
+  } finally {
+    plaintext.fill(0);
+  }
+}
+
+async function unlockLedger(envelope, passphrase, purpose = 'vault') {
+  if (!envelope || envelope.format !== FORMAT || envelope.version !== 1 || envelope.purpose !== purpose
+    || typeof envelope.rev !== 'string' || !/^[a-f0-9-]{36}$/.test(envelope.rev)) {
+    throw new Error('対応していない暗号化データの形式です。');
+  }
+  const iv = decodeBytes(envelope.iv, 12);
+  decodeBytes(envelope.salt, 16);
+  const payload = decodeBytes(envelope.data);
+  if (payload.length <= 16 || payload.length > MAX_PAYLOAD + 16) throw new Error('暗号化データのサイズに問題があります。');
+  const material = await deriveKey(passphrase, envelope.salt);
+  let plaintext;
+  try {
+    plaintext = new Uint8Array(await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv, additionalData: aad(purpose, envelope.rev), tagLength: 128 },
+      material.key, payload,
+    ));
+  } catch {
+    throw new Error('パスフレーズを確認してください。ファイルが破損している場合も復号できません。');
+  }
+  try {
+    const raw = JSON.parse(decoder.decode(plaintext));
+    return { ledger: validateLedger(raw), material };
+  } finally {
+    plaintext.fill(0);
+  }
+}
+
+function openStorage() {
+  return new Promise((resolve, reject) => {
+    if (!globalThis.indexedDB) {
+      reject(storageError());
+      return;
+    }
+    const request = indexedDB.open(APP.storageName, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore('ledger');
+    request.onerror = () => reject(storageError());
+    request.onblocked = () => reject(new Error('保存領域を開けません。家計簿を開いている他のタブを閉じてください。'));
+    request.onsuccess = () => {
+      request.result.onversionchange = () => request.result.close();
+      resolve(request.result);
+    };
+  });
+}
+
+async function loadVault() {
+  const database = await openStorage();
+  try {
+    return await new Promise((resolve, reject) => {
+      const request = database.transaction('ledger', 'readonly').objectStore('ledger').get('vault');
+      request.onsuccess = () => resolve(request.result ?? null);
+      request.onerror = () => reject(storageError());
+    });
+  } finally {
+    database.close();
+  }
+}
+
+async function replaceVault(expectedRev, envelope) {
+  const database = await openStorage();
+  try {
+    await new Promise((resolve, reject) => {
+      const transaction = database.transaction('ledger', 'readwrite', { durability: 'strict' });
+      const store = transaction.objectStore('ledger');
+      const request = store.get('vault');
+      let rejected;
+      request.onsuccess = () => {
+        if ((request.result?.rev ?? null) !== expectedRev) {
+          rejected = new RevisionConflict();
+          transaction.abort();
+        } else if (envelope === null) {
+          store.delete('vault');
+        } else {
+          store.put(envelope, 'vault');
+        }
+      };
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(rejected ?? storageError());
+    });
+  } finally {
+    database.close();
+  }
+}
+
+return { RevisionConflict, checkPassphrase, deriveKey, sealLedger, unlockLedger, loadVault, replaceVault };
+})();
+modules.views = (() => {
+const { APP, ACCENTS, ACCOUNT_TYPES, FREQUENCIES, KINDS, NAVIGATION, PALETTE } = modules.config;
+const { icon } = modules.icons;
+const { balances, budgetStatus, maps, monthEnd, monthTotals, recentMonths, scheduledRows, shiftMonth, validMonth } = modules.ledger;
+
+const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+})[character]);
+const e = escape;
+const yen = new Intl.NumberFormat(APP.locale, { style: 'currency', currency: APP.currency, maximumFractionDigits: 0 });
+const todayFormat = new Intl.DateTimeFormat(APP.locale, { timeZone: 'UTC', year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
+const amount = (value, state, signed = false) => state.mask ? '••••••' : (signed && value > 0 ? '+' : '') + yen.format(value).replace('￥', '¥').replace('-', '−');
+const monthLabel = value => Number(value.slice(0, 4)) + '年' + Number(value.slice(5)) + '月';
+const shortDate = value => Number(value.slice(5, 7)) + '月' + Number(value.slice(8)) + '日';
+const dateLabel = value => todayFormat.format(new Date(value + 'T00:00:00Z')).replace('(', '（').replace(')', '）');
+const button = (label, action, glyph = '', extra = '', css = '') => `<button class="btn ${css}" type="button" data-action="${action}" ${extra}>${glyph ? icon(glyph) : ''}${e(label)}</button>`;
+const iconButton = (label, action, glyph, extra = '', css = '') => `<button class="icon-btn ${css}" type="button" data-action="${action}" aria-label="${e(label)}" title="${e(label)}" ${extra}>${icon(glyph, 18)}</button>`;
+const escValue = (key, value) => `data-${key}="${e(value)}"`;
+const notice = (text, css = '', glyph = 'info') => `<div class="notice ${css}">${icon(glyph, 16)}<span>${e(text)}</span></div>`;
+const recordIcon = (glyph, color) => `<span class="record-icon" data-tone="${e(color)}">${icon(glyph, 17)}</span>`;
+const routeLink = (text, route) => `<a href="#${route}" class="text-link">${e(text)}</a>`;
+const badge = (label, style = '') => `<span class="badge ${style}">${e(label)}</span>`;
+
+function hydrate(root) {
+  const css = root.style;
+  const accent = root.dataset.accent;
+  if (accent && Object.hasOwn(ACCENTS, accent)) {
+    const value = ACCENTS[accent];
+    css.setProperty('--accent', value.solid);
+    css.setProperty('--accent-dark', value.dark);
+    css.setProperty('--accent-soft', value.soft);
+  }
+  for (const element of root.querySelectorAll('[data-tone]')) {
+    if (!Object.hasOwn(PALETTE, element.dataset.tone)) continue;
+    const tone = PALETTE[element.dataset.tone];
+    element.style.setProperty('--swatch', tone.solid);
+    element.style.setProperty('--tint', tone.tint);
+  }
+  for (const element of root.querySelectorAll('[data-pct]')) element.style.top = Number(element.dataset.pct) + '%';
+  for (const element of root.querySelectorAll('[data-bar-height]')) {
+    element.style.height = Number(element.dataset.barHeight) + '%';
+    element.style.bottom = Number(element.dataset.barBottom) + '%';
+  }
+  for (const element of root.querySelectorAll('[data-columns]')) element.style.setProperty('--bars', Number(element.dataset.columns));
+  for (const element of root.querySelectorAll('[data-meter]')) element.style.width = Math.max(0, Math.min(Number(element.dataset.meter), 100)) + '%';
+  for (const element of root.querySelectorAll('[data-ring]')) {
+    const pieces = element.dataset.ring.split(';').filter(Boolean).map(part => part.split(':'));
+    if (!pieces.length) continue;
+    let last = 0;
+    const stops = [];
+    for (const [tone, pct] of pieces) {
+      const next = Number(pct);
+      if (!Object.hasOwn(PALETTE, tone) || !Number.isFinite(next)) continue;
+      const gap = Math.min(.45, (next - last) * .17);
+      stops.push(PALETTE[tone].solid + ' ' + last + '% ' + (next - gap) + '%', '#ffffff ' + (next - gap) + '% ' + next + '%');
+      last = next;
+    }
+    if (stops.length) element.style.setProperty('--ring', 'conic-gradient(from -90deg, ' + stops.join(',') + ')');
+  }
+}
+
+function empty(glyph, title, description = '', controls = '', small = false) {
+  return `<div class="empty ${small ? 'compact' : ''}"><span class="empty-icon">${icon(glyph, 22)}</span><h3>${e(title)}</h3>
+    ${description ? `<p>${e(description)}</p>` : ''}${controls}</div>`;
+}
+
+function renderShell(state) {
+  const title = state.mode === 'live' ? state.ledger.title : APP.name;
+  const current = NAVIGATION.find(item => item.id === state.view) ?? NAVIGATION[0];
+  const brand = css => `<a class="brand ${css}" href="#dashboard" aria-label="${e(title)} ホーム"><span class="brand-mark">${icon('leaf', 23)}</span><span class="brand-text">${e(title)}</span></a>`;
+  const navLink = (item, css = 'nav-item', label = item.name) =>
+    `<a class="${css}" href="#${item.id}" ${current.id === item.id && state.mode !== 'locked' ? 'aria-current="page"' : ''}>${icon(item.icon, css === 'nav-item' ? 18 : 19)}<span>${e(label)}</span></a>`;
+  const menu = NAVIGATION.slice(0, 4);
+  const manage = NAVIGATION.slice(4);
+  document.querySelector('#sidebar').innerHTML = `${brand('')}<nav class="side-navigation" aria-label="メインメニュー">
+    <p class="nav-caption">家計簿</p><div class="nav-links">${menu.map(item => navLink(item)).join('')}</div>
+    <hr class="side-separator"><p class="nav-caption">管理</p><div class="nav-links">${manage.map(item => navLink(item)).join('')}</div>
+    </nav><div class="side-bottom"><button class="privacy-card" type="button" data-action="privacy-info">${icon('shield', 19)}
+      <span><strong>この端末に保存</strong><small>暗号化ストレージ</small></span></button></div>`;
+  const mask = state.mask ? '金額を表示' : '金額を隠す';
+  document.querySelector('#topbar').innerHTML = `<div class="breadcrumb">
+    <span class="crumb-home">${e(title)}</span>${icon('right', 14)}<strong>${state.mode === 'locked' ? 'ロック中' : current.name}</strong></div>
+    ${brand('top-mobile-brand')}
+    <div class="top-actions">
+      ${state.mode === 'demo' ? `<button class="chip-btn sample-btn" type="button" data-action="demo-info">${icon('flask', 14)}サンプル表示</button>` : ''}
+      ${state.mode === 'live' ? iconButton('家計簿をロック', 'lock', 'lock') : ''}
+      ${state.mode === 'locked' || state.mode === 'loading' ? '' : iconButton(mask, 'mask', state.mask ? 'eye-off' : 'eye', `aria-pressed="${state.mask}"`, 'privacy-toggle')}
+      ${state.mode === 'locked' || state.mode === 'loading' ? '' : button('取引を追加', 'new-tx', 'plus', '', 'primary')}
+    </div>`;
+  const labels = ['ホーム', '取引', '予算', '分析'];
+  document.querySelector('#bottom-nav').innerHTML = menu.map((item, index) => navLink(item, 'bottom-item', labels[index])).join('')
+    + `<button type="button" class="bottom-item ${manage.includes(current) ? 'active' : ''}" data-action="mobile-menu" aria-haspopup="dialog">${icon('more', 20)}<span>その他</span></button>`;
+  document.querySelector('#mobile-menu').innerHTML = `<div class="inline space-between"><strong>メニュー</strong>${iconButton('閉じる', 'close-menu', 'close', '', 'clear tiny')}</div>
+    <nav aria-label="その他のメニュー" class="nav-links">${manage.map(item => navLink(item)).join('')}</nav>
+    <div class="inline wrap section-gap">${button(mask, 'mask', state.mask ? 'eye-off' : 'eye', '', 'compact')}
+    ${button('保存とプライバシー', 'privacy-info', 'shield', '', 'compact')}</div>`;
+  document.title = (state.mode === 'locked' ? 'ロック中' : current.name) + ' | ' + title;
+}
+
+function period(state) {
+  return `<div class="period" aria-label="表示月">
+    ${iconButton('前の月', 'previous-month', 'left', validMonth(shiftMonth(state.month, -1)) ? '' : 'disabled', 'clear')}
+    <button type="button" class="period-label" data-action="month-dialog" aria-label="表示月を変更 ${monthLabel(state.month)}">${icon('calendar', 16)}${monthLabel(state.month)}</button>
+    ${iconButton('次の月', 'next-month', 'right', validMonth(shiftMonth(state.month, 1)) ? '' : 'disabled', 'clear')}
+  </div>`;
+}
+
+function heading(title, subtitle, actions = '') {
+  return `<div class="page-heading"><div><h1>${e(title)}</h1>${subtitle ? `<p>${e(subtitle)}</p>` : ''}</div>
+    ${actions ? `<div class="heading-actions">${actions}</div>` : ''}</div>`;
+}
+
+function tile(title, value, glyph, type, foot) {
+  return `<article class="kpi ${type}"><div class="kpi-top"><span class="tile-icon ${type}">${icon(glyph, 18)}</span>
+    <h2>${title}</h2></div><strong class="numeric kpi-value" title="${e(value)}">${value}</strong><div class="kpi-foot">${foot}</div></article>`;
+}
+
+function delta(now, prior, state, preferLower = false) {
+  if (state.mask || prior === 0) return state.mask ? '金額を非表示中' : '前月比 —';
+  const change = (now - prior) * 100 / Math.abs(prior);
+  const display = new Intl.NumberFormat(APP.locale, { maximumFractionDigits: 1 }).format(Math.abs(change));
+  const style = change === 0 ? 'neutral' : ((change < 0) === preferLower ? '' : 'unfavorable');
+  return `<span>前月比</span><span class="delta ${style}">${change > 0 ? '+' : change < 0 ? '−' : ''}${display}%</span>`;
+}
+
+function axisMark(number) {
+  if (!number) return '0';
+  const abs = Math.abs(number);
+  const formatted = abs >= 1e12 ? abs / 1e12 + '兆' : abs >= 1e8 ? abs / 1e8 + '億' : abs >= 1e4 ? abs / 1e4 + '万' : String(abs);
+  return (number < 0 ? '−' : '') + formatted;
+}
+
+function plot(state, count) {
+  if (state.mask) return `<div class="chart-masked">${icon('eye-off', 24)}金額を非表示にしています</div>`;
+  const months = recentMonths(state.month, count).map(month => ({ month, ...monthTotals(state.ledger.transactions, month) }));
+  const maximum = Math.max(1000, ...months.map(row => Math.max(row.income, row.expense)));
+  const minimum = Math.min(0, ...months.map(row => row.expense));
+  const rough = (maximum - minimum) / 4;
+  const unit = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5, 10].find(factor => unit * factor >= rough) * unit;
+  const low = Math.floor(minimum / step) * step;
+  const high = Math.ceil(maximum / step) * step;
+  const scale = high - low;
+  const marks = Array.from({ length: Math.round(scale / step) + 1 }, (_, index) => high - index * step);
+  function bars(row, type) {
+    const value = row[type];
+    return `<i class="bar ${type} ${value < 0 ? 'negative-bar' : ''}" data-bar-height="${Math.abs(value) / scale * 100}" data-bar-bottom="${(Math.min(0, value) - low) / scale * 100}"></i>`;
+  }
+  return `<div class="chart-scroller">
+    <div class="chart-axis" aria-hidden="true">${marks.map(value => `<span data-pct="${(high - value) / scale * 100}">${axisMark(value)}</span>`).join('')}</div>
+    <div class="chart-bars">
+      <div class="chart-grid-lines" aria-hidden="true">${marks.map(value => `<i class="grid-line ${value === 0 ? 'zero' : ''}" data-pct="${(high - value) / scale * 100}"></i>`).join('')}</div>
+      <div class="bar-groups ${count > 6 ? 'many' : ''}" data-columns="${count}">
+        ${months.map(row => {
+          const description = monthLabel(row.month) + '　収入 ' + amount(row.income, state) + '　支出 ' + amount(row.expense, state);
+          return `<button type="button" class="bar-group ${row.month === state.month ? 'selected' : ''}" data-action="chart-month" data-month="${row.month}" aria-label="${e(description)}" title="${e(description)}" aria-pressed="${row.month === state.month}" ${validMonth(row.month) ? '' : 'disabled'}><span class="bar-area" aria-hidden="true">${bars(row, 'income')}${bars(row, 'expense')}</span><span class="bar-label">${Number(row.month.slice(5))}月</span></button>`;
+        }).join('')}
+      </div>
+    </div>
+  </div>${minimum < 0 ? '<p class="chart-note">返金が支出を上回った月の支出はマイナスで表示します。</p>' : ''}`;
+}
+
+const legend = '<div class="chart-legend" aria-hidden="true"><span class="legend-item"><i class="dot income"></i>収入</span><span class="legend-item"><i class="dot expense"></i>支出</span></div>';
+
+function chartPanel(state, count, report = false) {
+  return `<section class="panel chart-panel ${report ? 'report-chart' : ''}" aria-labelledby="trend-heading"><div class="panel-head">
+    <div><h2 id="trend-heading">収支の推移</h2><p>直近${count}か月の収入と支出</p></div>${legend}</div>${plot(state, count)}</section>`;
+}
+
+function sortedExpenses(totals, refs) {
+  return [...totals.byCategory].map(([id, used]) => ({ id, used, ...refs.categories.get(id) }))
+    .sort((a, b) => b.used - a.used || a.name.localeCompare(b.name, APP.locale));
+}
+
+function donutPanel(state, totals, refs) {
+  if (state.mask) return `<section class="panel chart-panel"><div class="panel-head"><div><h2>支出の内訳</h2><p>カテゴリ別の支出額</p></div></div>
+    <div class="chart-masked">${icon('eye-off', 24)}金額を非表示にしています</div></section>`;
+  const positive = sortedExpenses(totals, refs).filter(item => item.used > 0);
+  const series = positive.slice(0, 4);
+  if (positive.length > 4) series.push({ name: 'その他', color: 'slate', used: positive.slice(4).reduce((sum, row) => sum + row.used, 0) });
+  const full = series.reduce((sum, row) => sum + row.used, 0);
+  let percentage = 0;
+  const stops = series.map(row => {
+    percentage += row.used * 100 / full;
+    return row.color + ':' + Math.min(100, percentage).toFixed(4);
+  }).join(';');
+  return `<section class="panel chart-panel" aria-labelledby="donut-heading"><div class="panel-head">
+    <div><h2 id="donut-heading">支出の内訳</h2><p>カテゴリ別の支出額</p></div>${routeLink('詳細', 'reports')}</div>
+    ${series.length ? `<div class="donut-layout"><div class="donut" data-ring="${stops}"><div class="donut-hole">
+    <small>支出合計</small><strong class="numeric" title="${e(amount(totals.expense, state))}">${amount(totals.expense, state)}</strong>
+    </div></div><ul class="donut-list">${series.map(row => `<li><i class="dot" data-tone="${row.color}"></i><span class="cat-name" title="${e(row.name)}">${e(row.name)}</span><strong class="numeric">${amount(row.used, state)}</strong></li>`).join('')}</ul></div>`
+    : empty('pie-chart', '表示できる支出はありません', '支出を記録すると内訳が表示されます。', '', true)}
+    ${!state.mask && positive.length && [...totals.byCategory.values()].some(value => value < 0) ? '<p class="chart-note">割合は支出がプラスのカテゴリで集計しています。</p>' : ''}
+    </section>`;
+}
+
+function rowInfo(row, refs) {
+  const category = refs.categories.get(row.category);
+  const account = refs.accounts.get(row.account);
+  return {
+    category: category?.name ?? KINDS[row.kind],
+    account: [account?.name, row.to ? refs.accounts.get(row.to)?.name : ''].filter(Boolean).join(' → '),
+    title: row.title || category?.name || KINDS[row.kind],
+    color: category?.color ?? 'blue',
+    glyph: category?.icon ?? 'transfer',
+  };
+}
+
+const displayMovement = (row, state) => amount(row.kind === 'expense' ? -row.amount : row.amount, state, ['income', 'refund'].includes(row.kind));
+const movementStyle = row => ['income', 'refund'].includes(row.kind) ? 'positive' : '';
+
+function compactRecord(row, state, refs, action = 'open-tx') {
+  const info = rowInfo(row, refs);
+  return `<button class="record" type="button" data-action="${action}" data-id="${e(row.id)}">
+    ${recordIcon(info.glyph, info.color)}<span><strong>${e(info.title)}</strong>
+    <small>${txDate(row, state)} · ${e(info.category)} · ${e(info.account)}</small></span>
+    <span class="numeric ${movementStyle(row)}">${displayMovement(row, state)}</span></button>`;
+}
+
+const txDate = (row, state) => state.view === 'transactions' && state.filters.scope === 'all' ? row.date : shortDate(row.date);
+const recent = (a, b) => b.date.localeCompare(a.date);
+function meter(used, limit, color = '', mask = false, label = '予算の消化率') {
+  const pct = limit > 0 ? Math.round(used * 100 / limit) : 0;
+  return `<span class="meter ${!mask && pct > 100 ? 'over' : ''}" data-tone="${e(color)}" ${mask ? 'aria-hidden="true"' : `role="meter" aria-label="${e(label)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.min(100, Math.max(0, pct))}" aria-valuetext="${pct}%"`}><i data-meter="${mask ? 0 : pct}"></i></span>`;
+}
+
+function budgetSummary(totals, state) {
+  const pct = Math.round(totals.used * 100 / totals.amount);
+  const remaining = totals.amount - totals.used;
+  return `<div class="budget-total"><strong class="numeric">${amount(totals.used, state)}</strong>
+    <small> / <span class="numeric">${amount(totals.amount, state)}</span></small></div>
+    <div class="budget-sub"><small>${state.mask ? '金額を非表示中' : (remaining >= 0 ? '残り ' : '超過 ') + amount(Math.abs(remaining), state)}</small>
+    ${state.mask ? '' : `<small class="${pct > 100 ? 'danger-text' : ''}">消化率 <strong class="numeric">${pct}%</strong></small>`}</div>
+    ${meter(totals.used, totals.amount, '', state.mask)}`;
+}
+
+function dashBudget(state, budget, refs) {
+  const priorities = ['food', 'housing', 'utility'];
+  const sampleOrder = (a, b) => {
+    const priority = key => priorities.includes(key) ? priorities.indexOf(key) : 10;
+    return priority(a.category) - priority(b.category);
+  };
+  return `<section class="panel"><div class="panel-head"><div><h2>${state.month === state.today.slice(0, 7) ? '今月の予算' : Number(state.month.slice(5)) + '月の予算'}</h2></div>${routeLink('予算管理', 'budgets')}</div>
+    ${budget.amount ? budgetSummary(budget, state) + `<div class="budget-mini">${[...budget.categories].sort(sampleOrder).slice(0, 3).map(item => {
+      const category = refs.categories.get(item.category);
+      return `<div class="row"><span class="inline"><i class="dot" data-tone="${category.color}"></i><span>${e(category.name)}</span></span>
+        <small class="numeric">${amount(item.used, state)} / ${amount(item.amount, state)}</small>${meter(item.used, item.amount, category.color, state.mask)}</div>`;
+    }).join('')}</div>` : empty('target', '予算は未設定です', '月の予算を設定して、使える残額を確認しましょう。', button('予算を設定', 'new-budget', 'plus', '', 'soft compact'), true)}
+    </section>`;
+}
+
+function dashboard(state) {
+  const { ledger, month, today } = state;
+  const refs = maps(ledger);
+  const totals = monthTotals(ledger.transactions, month);
+  const comparison = monthTotals(ledger.transactions, shiftMonth(month, -1));
+  const isCurrent = month === today.slice(0, 7);
+  const balanceMap = balances(ledger, isCurrent ? today : monthEnd(month));
+  const totalBalance = [...balanceMap.values()].reduce((sum, value) => sum + value, 0);
+  const rows = ledger.transactions.filter(row => row.date.startsWith(month)).sort(recent).slice(0, 4);
+  return `${heading('ダッシュボード', dateLabel(today), period(state))}
+    <div class="kpi-grid">
+      ${tile(isCurrent ? '総残高' : '月末の総残高', amount(totalBalance, state), 'wallet', 'balance', '全 ' + ledger.accounts.length + ' 口座の合計')}
+      ${tile(isCurrent ? '今月の収入' : '収入', amount(totals.income, state), 'arrow-in', 'in', delta(totals.income, comparison.income, state))}
+      ${tile(isCurrent ? '今月の支出' : '支出', amount(totals.expense, state), 'arrow-out', 'out', delta(totals.expense, comparison.expense, state, true))}
+      ${tile(isCurrent ? '今月の収支' : '収支', amount(totals.net, state, true), 'equal', 'net', delta(totals.net, comparison.net, state))}
+    </div>
+    <div class="dashboard-grid">
+      ${chartPanel(state, 6)}
+      ${donutPanel(state, totals, refs)}
+      <section class="panel"><div class="panel-head"><div><h2>最近の取引</h2></div>${routeLink('すべての取引', 'transactions')}</div>
+      ${rows.length ? `<div class="records">${rows.map(row => compactRecord(row, state, refs)).join('')}</div>`
+      : empty('list', 'この月の取引はありません', '支出や収入を追加すると、ここに表示されます。', button('取引を追加', 'new-tx', 'plus', '', 'soft compact'), true)}
+      </section>
+      ${dashBudget(state, budgetStatus(ledger, month, totals), refs)}
+    </div>`;
+}
+
+function selectOptions(options, selected) {
+  return options.map(([value, name]) => `<option value="${e(value)}" ${value === selected ? 'selected' : ''}>${e(name)}</option>`).join('');
+}
+
+function filteredTransactions(state) {
+  const { ledger, month, filters } = state;
+  const refs = maps(ledger);
+  const terms = filters.query.normalize('NFKC').toLowerCase().trim().split(/\s+/u).filter(Boolean);
+  const matches = ledger.transactions.filter(row => {
+    if ((filters.scope === 'month' && !row.date.startsWith(month)) || (filters.from && row.date < filters.from)
+      || (filters.to && row.date > filters.to) || (filters.kind && row.kind !== filters.kind)
+      || (filters.account && row.account !== filters.account && row.to !== filters.account)
+      || (filters.category && row.category !== filters.category) || (filters.tag && !row.tags.includes(filters.tag))) return false;
+    if (!terms.length) return true;
+    const info = rowInfo(row, refs);
+    const haystack = [row.title, row.note, row.tags.join(' '), info.account, info.category, KINDS[row.kind], row.date].join(' ').normalize('NFKC').toLowerCase();
+    return terms.every(term => haystack.includes(term));
+  });
+  if (state.mask) return matches.sort(filters.sort === 'oldest' ? (a, b) => recent(b, a) : recent);
+  if (filters.sort === 'amount') return matches.sort((a, b) => b.amount - a.amount || recent(a, b));
+  return matches.sort(filters.sort === 'oldest' ? (a, b) => recent(b, a) : recent);
+}
+
+const PAGE_SIZE = 25;
+function transactionResults(state) {
+  const matches = filteredTransactions(state);
+  const refs = maps(state.ledger);
+  const pageCount = Math.max(1, Math.ceil(matches.length / PAGE_SIZE));
+  state.page = Math.min(state.page, pageCount);
+  const rows = matches.slice((state.page - 1) * PAGE_SIZE, state.page * PAGE_SIZE);
+  return `<div class="results-head"><p class="muted"><strong>${matches.length.toLocaleString(APP.locale)}</strong> 件の取引</p>
+      ${button('表示中の取引をCSV出力', 'csv-export-list', 'download', rows.length && !state.mask ? '' : 'disabled', 'compact')}</div>
+    ${rows.length ? `<div class="table-wrap table-desktop-only"><table class="data-table">
+      <thead><tr><th scope="col">日付</th><th scope="col">内容</th><th scope="col">カテゴリ</th><th scope="col">口座</th><th scope="col" class="amount-cell">金額</th><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
+      <tbody>${rows.map(row => {
+        const info = rowInfo(row, refs);
+        return `<tr><td><time datetime="${row.date}">${txDate(row, state)}</time></td>
+          <td class="text-cell"><div class="inline">${recordIcon(info.glyph, info.color)}<button class="tx-title" type="button" data-action="open-tx" data-id="${e(row.id)}"><strong>${e(info.title)}</strong><small>${KINDS[row.kind]}${row.tags.length ? ' · ' + e(row.tags.slice(0, 2).map(tag => '#' + tag).join(' ')) : ''}</small></button></div></td>
+          <td class="text-cell">${e(info.category)}</td><td class="text-cell">${e(info.account)}</td>
+          <td class="amount-cell numeric ${movementStyle(row)}">${displayMovement(row, state)}</td>
+          <td class="action-cell">${iconButton(info.title + 'の詳細', 'open-tx', 'more', escValue('id', row.id), 'clear tiny')}</td></tr>`;
+      }).join('')}</tbody></table></div>
+      <div class="tx-cards">${rows.map(row => compactRecord(row, state, refs)).join('')}</div>`
+      : empty('inbox', '該当する取引はありません', '表示月や絞り込み条件を変更するか、新しく記録してください。', button('取引を追加', 'new-tx', 'plus', '', 'soft compact'))}
+    ${pageCount > 1 ? `<div class="pagination">${iconButton('前のページ', 'tx-prev', 'left', state.page <= 1 ? 'disabled' : '')}
+      <span>${state.page} / ${pageCount}</span>${iconButton('次のページ', 'tx-next', 'right', state.page >= pageCount ? 'disabled' : '')}</div>` : ''}`;
+}
+
+function transactions(state) {
+  const { filters } = state;
+  const tags = [...new Set(state.ledger.transactions.flatMap(row => row.tags))].sort((a, b) => a.localeCompare(b, APP.locale));
+  const advancedOpen = filters.from || filters.to || filters.tag || filters.sort !== 'newest' || filters.scope !== 'month';
+  return `${heading('取引一覧', '収入・支出・振替を検索して管理します。', period(state) + button('CSV取込', 'csv-import', 'upload'))}
+    <div class="stack"><section class="panel filter-panel" aria-label="取引を絞り込む">
+      <div class="filter-toolbar">
+      <label class="search">${icon('search', 18)}<span class="sr-only">取引を検索</span><input type="search" data-filter="query" maxlength="120" value="${e(filters.query)}" placeholder="内容・メモ・タグを検索"></label>
+      <select aria-label="取引種別" data-filter="kind">${selectOptions([['', 'すべての種別'], ...Object.entries(KINDS)], filters.kind)}</select>
+      <select aria-label="カテゴリ" data-filter="category">${selectOptions([['', 'すべてのカテゴリ'], ...state.ledger.categories.map(item => [item.id, item.name])], filters.category)}</select>
+      <select aria-label="口座" data-filter="account">${selectOptions([['', 'すべての口座'], ...state.ledger.accounts.map(item => [item.id, item.name])], filters.account)}</select>
+      </div>
+      <details class="filter-extras" ${advancedOpen ? 'open' : ''}><summary>期間・タグ・並び順</summary><div class="filter-extra-grid">
+        <label class="field"><span>対象期間</span><select data-filter="scope">${selectOptions([['month', '表示月'], ['all', '全期間']], filters.scope)}</select></label>
+        <label class="field"><span>開始日</span><input type="date" data-filter="from" value="${e(filters.from)}"></label>
+        <label class="field"><span>終了日</span><input type="date" data-filter="to" value="${e(filters.to)}"></label>
+        <label class="field"><span>タグ</span><select data-filter="tag">${selectOptions([['', 'すべて'], ...tags.map(tag => [tag, tag])], filters.tag)}</select></label>
+        <label class="field"><span>並び順</span><select data-filter="sort">${selectOptions([['newest', '日付が新しい順'], ['oldest', '日付が古い順'], ...(!state.mask ? [['amount', '金額が大きい順']] : [])], filters.sort)}</select></label>
+        <div class="inline">${button('絞り込みをクリア', 'clear-filters', '', '', 'compact')}</div>
+      </div></details>
+    </section><section class="panel" id="tx-results" aria-label="検索結果">${transactionResults(state)}</section></div>`;
+}
+
+function budgets(state) {
+  const refs = maps(state.ledger);
+  const totals = monthTotals(state.ledger.transactions, state.month);
+  const current = budgetStatus(state.ledger, state.month, totals);
+  const prior = state.ledger.budgets.some(row => row.month === shiftMonth(state.month, -1));
+  return `<div class="budget-page">${heading('予算管理', '月全体とカテゴリごとの予算を管理します。', period(state) + button('予算を設定', 'new-budget', 'plus', '', 'primary'))}
+    <div class="stack"><section class="panel budget-big"><div class="panel-head"><div><h2>月の予算</h2>
+      <p>${current.explicit === null ? 'カテゴリ予算の合計を使用' : '月全体の予算を使用'}</p></div>
+      <div class="inline wrap">${prior ? button('前月からコピー', 'copy-budgets', 'duplicate', '', 'compact') : ''}</div></div>
+      ${current.amount ? budgetSummary(current, state) : empty('target', 'この月の予算は未設定です', '全体の上限や、食費などカテゴリ別の予算を設定できます。', button('予算を設定', 'new-budget', 'plus', '', 'soft compact'), true)}
+    </section>
+    <section class="panel"><div class="panel-head"><div><h2>カテゴリの予算</h2><p>返金を差し引いた支出額で集計</p></div></div>
+      ${current.categories.length ? `<div class="budget-items">${current.categories.map(row => {
+        const category = refs.categories.get(row.category);
+        const residual = row.amount - row.used;
+        return `<article class="budget-item"><div class="inline space-between"><div class="inline overflow-text">${recordIcon(category.icon, category.color)}<strong>${e(category.name)}</strong></div>
+          ${iconButton(category.name + 'の予算を編集', 'edit-budget', 'edit', escValue('id', category.id), 'clear tiny')}</div>
+          <div class="row-totals"><span class="numeric">${amount(row.used, state)} / ${amount(row.amount, state)}</span>
+          <span class="small ${residual < 0 && !state.mask ? 'danger-text' : 'muted'}">${state.mask ? '非表示' : (residual >= 0 ? '残り ' : '超過 ') + amount(Math.abs(residual), state)}</span></div>
+          ${meter(row.used, row.amount, category.color, state.mask)}</article>`;
+      }).join('')}</div>` : empty('tag', 'カテゴリ予算は未設定です', 'カテゴリを選んで予算を設定できます。', '', true)}
+    </section></div></div>`;
+}
+
+function reports(state) {
+  const { ledger, month } = state;
+  const totals = monthTotals(ledger.transactions, month);
+  const refs = maps(ledger);
+  const breakdown = sortedExpenses(totals, refs);
+  if (state.mask) breakdown.sort((a, b) => a.name.localeCompare(b.name, APP.locale));
+  const top = Math.max(1, ...breakdown.map(row => row.used));
+  const prior = monthTotals(ledger.transactions, shiftMonth(month, -1));
+  return `${heading('レポート', '月ごとの収支と、支出の内訳を確認します。', period(state)
+    + `<div class="segmented" aria-label="グラフの期間">${[6, 12].map(range => button(range + 'か月', 'report-range', '', `data-range="${range}" aria-pressed="${state.reportRange === range}"`)).join('')}</div>`)}
+    <div class="stack">
+    <div class="three-cols report-totals">${[['収入', totals.income, prior.income], ['支出', totals.expense, prior.expense], ['収支', totals.net, prior.net]].map(([label, value, previous]) =>
+      `<div class="panel"><h2 class="small">${label}</h2><strong class="numeric">${amount(value, state, label === '収支')}</strong><div class="kpi-foot">${delta(value, previous, state, label === '支出')}</div></div>`).join('')}</div>
+    ${chartPanel(state, state.reportRange, true)}
+    <div class="two-cols"><section class="panel report-list"><div class="panel-head"><div><h2>カテゴリ別支出</h2><p>${monthLabel(month)}の純支出</p></div></div>
+      ${breakdown.length ? `<div class="records">${breakdown.map(row => `<div class="record">
+        ${recordIcon(row.icon, row.color)}<span><strong>${e(row.name)}</strong>${row.used > 0 && !state.mask ? meter(row.used, top, row.color, false, '最大カテゴリに対する割合') : ''}</span>
+        <span class="numeric">${amount(row.used, state)}</span></div>`).join('')}</div>` : empty('pie-chart', 'この月の支出はありません', '', '', true)}</section>
+    <section class="panel"><div class="panel-head"><div><h2>収支の明細</h2><p>振替を除いた月の集計</p></div></div>
+      <table class="keys"><tbody>${[['収入合計', totals.income], ['支出合計（返金前）', totals.grossExpense], ['返金合計', totals.refunds], ['純支出', totals.expense], ['純収支', totals.net]].map(([name, value]) =>
+        `<tr><th scope="row">${name}</th><td class="numeric">${amount(value, state, name === '純収支')}</td></tr>`).join('')}</tbody></table></section></div>
+    </div>`;
+}
+
+function accounts(state) {
+  const amounts = balances(state.ledger, state.today);
+  const total = [...amounts.values()].reduce((sum, value) => sum + value, 0);
+  return `${heading('口座管理', shortDate(state.today) + '時点の総残高 ' + amount(total, state), button('口座を追加', 'new-account', 'plus', '', 'primary'))}
+    <div class="three-cols">${state.ledger.accounts.map(account => `<article class="panel account-card"><div class="card-top">
+      <div class="inline overflow-text">${recordIcon(ACCOUNT_TYPES[account.type].icon, account.color)}<div class="overflow-text">
+        <h2>${e(account.name)}</h2><small class="muted micro">${ACCOUNT_TYPES[account.type].label}</small></div></div>
+      ${iconButton(account.name + 'の設定', 'edit-account', 'edit', escValue('id', account.id), 'clear tiny')}</div>
+      <strong class="numeric ${(amounts.get(account.id) ?? 0) < 0 && !state.mask ? 'danger-text' : ''}">${amount(amounts.get(account.id), state)}</strong>
+      <div class="inline space-between"><small class="muted micro">開始残高 ${amount(account.opening, state)}</small>${account.archived ? badge('保管済み') : ''}</div>
+      </article>`).join('')}</div>
+    ${!state.ledger.accounts.length ? `<section class="panel">${empty('wallet', '口座を追加してください', '現金や銀行口座などの残高を個別に管理できます。')}</section>` : ''}`;
+}
+
+function recurring(state) {
+  const rows = scheduledRows(state.ledger, state.month, state.today);
+  const dueCount = rows.filter(row => row.status === 'due').length;
+  const labels = { due: ['未記録', 'warn'], recorded: ['記録済み', 'good'], skipped: ['見送り', ''], upcoming: ['予定', 'blue'], paused: ['停止中', ''] };
+  const refs = maps(state.ledger);
+  return `${heading('定期取引', '固定費や給料を、予定日ごとに確認して記録します。', period(state) + button('定期取引を追加', 'new-rule', 'plus', '', 'primary'))}
+    <div class="two-cols"><section class="panel"><div class="panel-head"><div><h2>${Number(state.month.slice(5))}月の予定</h2><p>期限が来た未記録の予定 ${dueCount} 件</p></div>
+      ${dueCount ? button('未記録を一括登録', 'apply-due', 'check', '', 'compact soft') : ''}</div>
+      ${rows.length ? rows.map(row => {
+        const info = rowInfo(row.rule, refs);
+        return `<div class="manage-row">${recordIcon(info.glyph, info.color)}<div class="label">
+          <strong>${e(row.rule.title)} ${badge(...labels[row.status])}</strong><small>${shortDate(row.date)} · ${displayMovement(row.rule, state)}</small></div>
+          <div class="row-actions">${row.status === 'due' ? button('記録', 'record-due', '', escValue('key', row.key), 'compact soft')
+            + iconButton('この予定を見送る', 'skip-due', 'archive', escValue('key', row.key), 'clear tiny') : ''}
+          ${row.status === 'skipped' ? button('戻す', 'unskip-due', '', escValue('key', row.key), 'compact') : ''}</div></div>`;
+      }).join('') : empty('calendar', 'この月の予定はありません', '', '', true)}</section>
+    <section class="panel"><div class="panel-head"><div><h2>登録済みの定期取引</h2><p>毎週・毎月・毎年のパターン</p></div></div>
+      ${state.ledger.rules.length ? state.ledger.rules.map(rule => {
+        const info = rowInfo(rule, refs);
+        return `<div class="manage-row">${recordIcon(info.glyph, info.color)}<div class="label"><strong>${e(rule.title)} ${rule.paused ? badge('停止中') : ''}</strong>
+          <small>${FREQUENCIES[rule.frequency]} · ${e(info.account)} · ${displayMovement(rule, state)}</small></div>
+          ${iconButton(rule.title + 'を編集', 'edit-rule', 'edit', escValue('id', rule.id), 'clear tiny')}</div>`;
+      }).join('') : empty('repeat', '定期取引は未設定です', '毎月の家賃や給与などを登録できます。', '', true)}</section></div>`;
+}
+
+function settingRow(glyph, title, subtitle, control) {
+  return `<div class="setting-row"><div class="inline"><span class="setting-icon">${icon(glyph, 18)}</span>
+    <div class="overflow-text"><strong>${e(title)}</strong><small>${e(subtitle)}</small></div></div>${control}</div>`;
+}
+
+function settings(state) {
+  const live = state.mode === 'live';
+  const showSample = live || state.hasVault;
+  return `${heading('設定', '表示、カテゴリ、データの保存方法を管理します。')}
+    <div class="stack">
+      <aside class="settings-privacy">${icon('shield', 21)}<div><strong>端末内の暗号化保存</strong>
+      <p>家計簿データは、お使いのブラウザー内で暗号化して保存されます。機種変更やブラウザーの初期化に備えて、暗号化バックアップを保存できます。</p></div></aside>
+      <div class="two-cols"><div class="stack"><section class="panel settings-panel"><div class="panel-head"><h2>表示とプライバシー</h2></div>
+        ${settingRow('palette', '家計簿名とテーマ', '表示名・アクセント色・起動時の画面', button('変更', 'appearance', '', '', 'compact'))}
+        ${settingRow('eye', '金額の表示', state.mask ? '表示をマスクしています' : '金額を表示しています', button(state.mask ? '表示する' : '隠す', 'mask', '', `aria-pressed="${state.mask}"`, 'compact'))}
+        ${settingRow('lock', 'パスフレーズ', live ? '保存用のパスフレーズを変更' : '12文字以上のパスフレーズで暗号化', button(live ? '変更' : '自分の家計簿を開く', live ? 'change-pass' : 'personal', '', '', 'compact'))}
+        ${showSample ? settingRow('flask', 'サンプル家計簿', 'サンプルデータで機能を確認', button(live ? '表示' : '自分の家計簿', live ? 'view-demo' : 'personal', '', '', 'compact')) : ''}
+      </section>
+      <section class="panel settings-panel"><div class="panel-head"><h2>データ管理</h2></div>
+        ${settingRow('download', '暗号化バックアップ', '取引・予算・設定をまとめて保存', button('ダウンロード', 'backup-export', '', live ? '' : 'disabled', 'compact'))}
+        ${settingRow('upload', 'バックアップの復元', '暗号化ファイルとパスフレーズから復元', button('ファイルを選択', 'backup-import', '', '', 'compact'))}
+        ${settingRow('file', '取引CSV', '記録の取り込み・平文CSVでの書き出し', `<div class="inline wrap">${button('取込', 'csv-import', '', '', 'compact')}${button('出力', 'csv-export-all', '', state.mask ? 'disabled' : '', 'compact')}</div>`)}
+        ${live ? settingRow('trash', 'この端末の家計簿を削除', '保存済みの家計簿を消去', button('削除', 'erase-ledger', '', '', 'compact danger')) : ''}
+      </section>
+      ${APP.sourcePage ? `<section class="panel settings-panel"><div class="panel-head"><h2>カスタマイズ用ソース</h2></div>
+        ${settingRow('file', '開発用ファイル', 'ZIP一括保存とファイルごとの保存', `<a href="${APP.sourcePage}" class="btn compact">ダウンロード一覧</a>`)}
+      </section>` : ''}</div>
+      <section class="panel"><div class="panel-head"><div><h2>カテゴリ管理</h2><p>名前・色・アイコンを変更</p></div>${button('追加', 'new-category', 'plus', '', 'compact primary')}</div>
+      <div class="category-rows">${state.ledger.categories.map(row => `<div class="manage-row">
+        ${recordIcon(row.icon, row.color)}<div class="label"><strong>${e(row.name)} ${row.archived ? badge('保管済み') : ''}</strong>
+        <small>${KINDS[row.type]}</small></div>
+        ${iconButton(row.name + 'を編集', 'edit-category', 'edit', escValue('id', row.id), 'clear tiny')}</div>`).join('')}</div>
+      </section></div>
+    </div>`;
+}
+
+function passInput(label, name, autocomplete = 'current-password') {
+  return `<label class="field"><span>${e(label)}</span><input type="password" name="${name}" autocomplete="${autocomplete}" maxlength="512" required></label>`;
+}
+
+function locked(state) {
+  return `<section class="panel unlock"><span class="empty-icon">${icon('lock', 23)}</span><h1>家計簿のロックを解除</h1>
+    <p>パスフレーズを入力して、このブラウザーに保存した家計簿を開きます。</p>
+    <form class="dialog-form" data-form="unlock">
+      ${passInput('パスフレーズ', 'passphrase')}
+      <div class="form-error" role="alert" tabindex="-1" hidden></div>
+      <div class="dialog-actions">${button('サンプルを見る', 'view-demo', 'flask', '', 'ghost')}<button class="btn primary" type="submit">${icon('key', 17)}解除する</button></div>
+    </form></section>`;
+}
+
+function renderMain(state) {
+  const main = document.querySelector('#main');
+  const views = { dashboard, transactions, budgets, reports, accounts, recurring, settings };
+  if (state.mode === 'loading') main.innerHTML = '<section class="panel unlock" role="status">家計簿を読み込んでいます…</section>';
+  else if (state.mode === 'locked') main.innerHTML = locked(state);
+  else main.innerHTML = (state.bootIssue ? notice(state.bootIssue, 'warning') : '') + views[state.view](state);
+  hydrate(main);
+}
+
+return { escape, amount, monthLabel, shortDate, button, iconButton, escValue, notice, recordIcon, hydrate, empty, renderShell, compactRecord, meter, filteredTransactions, transactionResults, passInput, renderMain };
+})();
+modules.dialogs = (() => {
+const { APP, ACCENTS, ACCOUNT_TYPES, CATEGORY_ICONS, FREQUENCIES, KINDS, PALETTE } = modules.config;
+const { icon } = modules.icons;
+const { monthEnd, shiftMonth } = modules.ledger;
+const { amount, button, escValue, escape: e, iconButton, monthLabel, notice, passInput, recordIcon, shortDate } = modules.views;
+
+const DATE_LIMITS = `min="${APP.firstYear}-01-01" max="${APP.lastYear}-12-31"`;
+const MONTH_LIMITS = `min="${APP.firstYear}-01" max="${APP.lastYear}-12"`;
+const error = '<div class="form-error" role="alert" tabindex="-1" hidden></div>';
+const option = (value, name, selected) => `<option value="${e(value)}" ${value === selected ? 'selected' : ''}>${e(name)}</option>`;
+const options = (rows, selected) => rows.map(([value, name]) => option(value, name, selected)).join('');
+const need = '<span class="required">必須</span>';
+const unique = (list, current) => list.filter(row => !row.archived || row.id === current);
+const form = (name, body, footer) => `<form class="dialog-form" data-form="${name}">${body}${error}${footer}</form>`;
+const label = (title, content, hint = '') => `<label class="field"><span>${e(title)}</span>${content}${hint ? `<span class="hint">${e(hint)}</span>` : ''}</label>`;
+const input = (name, value, extra = '') => `<input name="${name}" value="${e(value)}" ${extra}>`;
+const select = (name, rows, value, extra = '') => `<select name="${name}" ${extra}>${options(rows, value)}</select>`;
+const submit = (text, appearance = 'primary', glyph = '') =>
+  `<button class="btn ${appearance}" type="submit">${glyph ? icon(glyph, 17) : ''}${e(text)}</button>`;
+const actions = (primary, close = 'キャンセル', extras = '') =>
+  `<div class="dialog-actions">${extras}${button(close, 'close-dialog', '', '', 'ghost')}${primary}</div>`;
+const simpleActions = (...buttons) => `<div class="dialog-actions">${buttons.join('')}</div>`;
+
+function wrapper(title, body, subtitle = '') {
+  return `<div class="dialog-body"><div class="dialog-head"><div><h2 id="dialog-title">${e(title)}</h2>
+    ${subtitle ? `<p>${e(subtitle)}</p>` : ''}</div>${iconButton('閉じる', 'close-dialog', 'close', '', 'clear')}</div>${body}</div>`;
+}
+
+function kindSwitch(dictionary, selected, selector) {
+  return `<div class="segmented" data-kind-selector="${selector}" aria-label="種別">
+    ${Object.entries(dictionary).map(([kind, text]) => button(text, 'form-kind', '', `data-kind="${kind}" aria-pressed="${kind === selected}"`)).join('')}
+    </div><input type="hidden" name="kind" value="${e(selected)}">`;
+}
+
+function movementOptions(ledger, kind, currentCategory, currentAccount, currentTo = '') {
+  const match = kind === 'income' ? 'income' : 'expense';
+  const categories = unique(ledger.categories, currentCategory).filter(row => row.type === match);
+  const sourceAccounts = unique(ledger.accounts, currentAccount);
+  const targetAccounts = unique(ledger.accounts, currentTo);
+  const names = rows => rows.map(row => [row.id, row.name + (row.archived ? '（保管済み）' : '')]);
+  return {
+    categories: [['', categories.length ? 'カテゴリを選択' : '先にカテゴリを追加してください'], ...names(categories)],
+    accounts: [['', sourceAccounts.length ? '口座を選択' : '先に口座を追加してください'], ...names(sourceAccounts)],
+    targets: [['', targetAccounts.length ? '振替先を選択' : '振替先の口座を追加してください'], ...names(targetAccounts)],
+  };
+}
+
+function moneyInput(value, name = 'amount', extra = '') {
+  return `<span class="money-field"><small aria-hidden="true">¥</small>${input(name, value, `type="text" inputmode="numeric" maxlength="16" placeholder="0" required ${extra}`)}</span>`;
+}
+
+function movementFields(model, draft, rule = false) {
+  const transfer = draft.kind === 'transfer';
+  const available = movementOptions(model, draft.kind, draft.category, draft.account, draft.to);
+  return `${kindSwitch(KINDS, draft.kind, 'movement')}
+    <div class="form-row">
+      <div class="field"><label for="movement-amount">金額${need}</label>${moneyInput(draft.amount, 'amount', 'id="movement-amount"')}</div>
+      ${rule ? label('繰り返し', select('frequency', Object.entries(FREQUENCIES), draft.frequency, 'required'))
+        : label('日付', input('date', draft.date, `type="date" ${DATE_LIMITS} required`))}
+    </div>
+    ${rule ? `<div class="form-row">${label('開始日', input('start', draft.start, `type="date" ${DATE_LIMITS} required`))}${label('終了日（任意）', input('end', draft.end, `type="date" ${DATE_LIMITS}`))}</div>` : ''}
+    <div class="form-row">
+      <div class="field"><label for="movement-account" data-movement-label="account">${transfer ? '振替元' : '口座'}</label>${select('account', available.accounts, draft.account, 'id="movement-account" required')}</div>
+      <div class="field" data-movement-field="category" ${transfer ? 'hidden' : ''}><label for="movement-category">カテゴリ</label>${select('category', available.categories, draft.category, 'id="movement-category" ' + (transfer ? 'disabled' : 'required'))}</div>
+      <div class="field" data-movement-field="to" ${transfer ? '' : 'hidden'}><label for="movement-to">振替先</label>${select('to', available.targets, draft.to, 'id="movement-to" ' + (transfer ? 'required' : 'disabled'))}</div>
+    </div>
+    ${label(rule ? '定期取引の名前' : '内容（任意）', input('title', draft.title, `type="text" maxlength="80" placeholder="${rule ? '例：家賃' : '例：スーパーで食料品'}" ${rule ? 'required' : ''}`))}
+    <details class="details-form" ${draft.note || draft.tags?.length ? 'open' : ''}><summary>メモ・タグ</summary><div class="stack-sm">
+      ${label('メモ（任意）', `<textarea name="note" maxlength="500" rows="2" placeholder="あとで見返したいこと">${e(draft.note)}</textarea>`)}
+      ${label('タグ（任意）', input('tags', draft.tags.join(', '), 'type="text" maxlength="320" placeholder="例：旅行, 家族"'), 'カンマで区切って入力')}
+    </div></details>
+    ${rule ? `<label class="check-label"><input type="checkbox" name="paused" ${draft.paused ? 'checked' : ''}><span>この定期取引を一時停止する</span></label>` : ''}`;
+}
+
+function movementDialog(state, modal) {
+  const rule = modal.kind === 'rule';
+  const editing = !!modal.original;
+  const source = state.mode === 'live' ? state.ledger : modal.model;
+  const data = modal.draft;
+  const headline = rule ? (editing ? '定期取引を編集' : '定期取引を追加') : (editing ? '取引を編集' : '取引を追加');
+  const remove = rule && editing ? button('削除', 'delete-rule', 'trash', `${escValue('id', modal.original.id)}`, 'ghost left-action danger-text') : '';
+  const back = rule || !editing ? 'キャンセル' : '閉じる';
+  const introduction = state.mode === 'demo' ? notice('最初の保存時にパスフレーズを設定し、自分の家計簿を作成します。') : '';
+  const note = rule ? '予定日が短い月では月末に繰り上げます。予定は確認してから記録できます。' : '';
+  return wrapper(headline, form(modal.kind, introduction + movementFields(source, data, rule),
+    actions(submit(state.mode === 'demo' ? '次へ' : '保存する', 'primary', state.mode === 'demo' ? '' : 'check'), back, remove)), note);
+}
+
+function detail(state, modal) {
+  const row = modal.row;
+  const refs = state.ledger;
+  const category = refs.categories.find(item => item.id === row.category);
+  const names = [row.account, row.to].filter(Boolean).map(id => refs.accounts.find(item => item.id === id)?.name).join(' → ');
+  const sign = row.kind === 'expense' ? -1 : 1;
+  const demo = state.mode === 'demo';
+  return wrapper(row.title || category?.name || KINDS[row.kind], `<div class="stack-sm">
+      <div class="inline">${recordIcon(category?.icon ?? 'transfer', category?.color ?? 'blue')}<strong class="numeric section-title">${amount(row.amount * sign, state, ['income', 'refund'].includes(row.kind))}</strong></div>
+      <table class="keys"><tbody><tr><th scope="row">日付</th><td>${row.date}</td></tr>
+      <tr><th scope="row">種別</th><td>${KINDS[row.kind]}</td></tr>
+      <tr><th scope="row">口座</th><td>${e(names)}</td></tr>
+      ${category ? '<tr><th scope="row">カテゴリ</th><td>' + e(category.name) + '</td></tr>' : ''}
+      </tbody></table>
+      ${row.note ? `<p class="small overflow-text"><strong>メモ</strong><br><span class="preserve-lines">${e(row.note)}</span></p>` : ''}
+      ${row.tags.length ? `<div class="inline wrap">${row.tags.map(tag => `<span class="badge">${e('#' + tag)}</span>`).join('')}</div>` : ''}
+      ${demo ? notice('これはサンプルの取引です。', '', 'flask') : ''}
+      ${simpleActions(
+        demo || state.mask ? '' : button('削除', 'delete-tx', 'trash', escValue('id', row.id), 'ghost left-action danger-text'),
+        state.mask ? '' : button(demo ? 'この内容で追加' : '複製', 'duplicate-tx', 'duplicate', escValue('id', row.id), demo ? 'primary' : ''),
+        demo || state.mask ? button('閉じる', 'close-dialog', '', '', 'ghost') : button('編集する', 'edit-tx', 'edit', escValue('id', row.id), 'primary'),
+      )}</div>`);
+}
+
+const palettePairs = Object.entries(PALETTE).map(([key, value]) => [key, value.label]);
+const namedIcons = {
+  tag: 'タグ', utensils: '食事', house: '家', bolt: '光熱', basket: 'かご', sparkles: '星', train: '電車',
+  heart: 'ハート', briefcase: '仕事', graduation: '学習', coffee: '飲み物', gift: '贈り物', phone: 'スマートフォン',
+  leaf: '葉', pet: 'ペット', coins: '硬貨',
+};
+
+function nameDialog(state, modal) {
+  const account = modal.kind === 'account';
+  const noun = account ? '口座' : 'カテゴリ';
+  const row = modal.row;
+  const color = row?.color ?? 'forest';
+  const archivedLabel = row?.archived ? '保管から戻す' : '保管する';
+  const archive = row ? button(archivedLabel, account ? 'archive-account' : 'archive-category', 'archive',
+    escValue('id', row.id), 'ghost left-action') : '';
+  const content = account ? `<div class="form-row">${label('種別', select('type', Object.entries(ACCOUNT_TYPES).map(([key, item]) => [key, item.label]), row?.type ?? 'bank'))}
+    ${label('表示色', select('color', palettePairs, color))}</div>${label('開始残高', moneyInput(row?.opening ?? 0, 'opening'), 'カードの未払い残高などはマイナスで入力できます。')}`
+    : `${row ? `<input type="hidden" name="kind" value="${row.type}">` : kindSwitch({ expense: '支出', income: '収入' }, 'expense', 'category')}
+    <div class="form-row">${label('表示色', select('color', palettePairs, color))}
+      ${label('アイコン', select('icon', CATEGORY_ICONS.map(key => [key, namedIcons[key]]), row?.icon ?? 'tag'))}</div>`;
+  return wrapper(noun + (row ? 'の設定' : 'を追加'), form(modal.kind,
+    label(noun + '名', input('name', row?.name ?? '', 'type="text" maxlength="48" required')) + content
+      + `<div class="choice-preview" data-icon-preview>${recordIcon(account ? ACCOUNT_TYPES[row?.type ?? 'bank'].icon : row?.icon ?? 'tag', color)}<span class="form-hint">プレビュー</span></div>`,
+    actions(submit('保存する', 'primary', 'check'), 'キャンセル', archive)));
+}
+
+function budgetDialog(state, modal) {
+  const selected = modal.category ?? '';
+  const categories = unique(state.ledger.categories, selected).filter(row => row.type === 'expense');
+  const saved = state.ledger.budgets.find(row => row.month === state.month && row.category === selected);
+  const remove = saved ? button('この予算を削除', 'delete-budget', 'trash', escValue('id', selected), 'ghost left-action danger-text') : '';
+  return wrapper('予算を設定', form('budget',
+    label('予算の対象', select('category', [['', '月全体の予算'], ...categories.map(row => [row.id, row.name])], selected))
+    + label('予算額', moneyInput(saved?.amount ?? ''), '月全体の予算を設定すると、カテゴリの合計に優先して表示します。')
+    + `<div data-budget-remove>${remove}</div>`,
+    actions(submit('保存する', 'primary', 'check'))), monthLabel(state.month));
+}
+
+function appearance(state) {
+  const current = state.ledger.preferences;
+  return wrapper('表示のカスタマイズ', form('appearance',
+    label('家計簿の名前', input('title', state.ledger.title, 'type="text" maxlength="32" required'))
+    + `<div class="form-row">${label('アクセント色', select('accent', Object.entries(ACCENTS).map(([key, value]) => [key, value.label]), current.accent))}
+    ${label('はじめに開く画面', select('startView', [['dashboard', 'ダッシュボード'], ['transactions', '取引一覧']], current.startView))}</div>`,
+    actions(submit('保存する', 'primary', 'check'))));
+}
+
+function passSetup(modal) {
+  return wrapper('自分の家計簿を作成', form('setup',
+    notice('パスフレーズで家計簿を暗号化し、このブラウザーに保存します。パスフレーズは安全な場所に保管してください。', '', 'shield')
+    + passInput('パスフレーズ（12文字以上）', 'passphrase', 'new-password')
+    + passInput('パスフレーズの確認', 'repeat', 'new-password')
+    + '<p class="form-hint">パスフレーズを忘れると、保存した家計簿を開けなくなります。</p>',
+    modal.pending ? simpleActions(button('入力に戻る', 'back-to-draft', '', '', 'ghost'), submit('作成して保存', 'primary', 'lock'))
+      : actions(submit('家計簿を作成', 'primary', 'lock'))));
+}
+
+function csvPreview(state, modal) {
+  const result = modal.result;
+  const status = result.errors.length
+    ? notice('修正が必要な行があります。CSVを修正して再度選んでください。', 'error')
+    : notice(result.rows.length + ' 件を追加できます。重複 ' + result.duplicates + ' 件は取り込み対象から外しました。');
+  const records = result.rows.slice(0, 5).map(row => `<div class="record">
+    ${recordIcon('file', 'slate')}<span><strong>${e(row.title || KINDS[row.kind])}</strong>
+    <small>${shortDate(row.date)} · ${KINDS[row.kind]}</small></span><span class="numeric">${amount(row.amount, state)}</span>
+    </div>`).join('');
+  return wrapper('CSVの取り込み内容', form('csv-apply', status
+    + (result.errors.length ? `<ul class="import-list">${result.errors.slice(0, 30).map(text => '<li>' + e(text) + '</li>').join('')}</ul>` : `<div class="import-preview">${records}</div>`),
+    simpleActions(button('ファイルを選び直す', 'csv-file', '', '', 'ghost'), result.rows.length && !result.errors.length ? submit('取り込む', 'primary', 'upload') : '')));
+}
+
+const restoreWords = state => state.mode === 'live' ? 'この端末の家計簿を、ファイルに含まれる家計簿に置き換えます。' : 'ファイルのパスフレーズで、復元した家計簿をここから開けます。';
+
+function dialogHTML(state, modal) {
+  switch (modal.kind) {
+    case 'tx':
+    case 'rule': return movementDialog(state, modal);
+    case 'tx-detail': return detail(state, modal);
+    case 'account':
+    case 'category': return nameDialog(state, modal);
+    case 'budget': return budgetDialog(state, modal);
+    case 'appearance': return appearance(state);
+    case 'setup': return passSetup(modal);
+    case 'demo-info': return wrapper('サンプル家計簿', `<div class="stack-sm">
+      <p class="small">サンプルの取引、予算、口座で画面を確認できます。自分の家計簿を開くと、あなたの取引を記録できます。</p>
+      ${simpleActions(button('サンプルを見る', 'close-dialog', '', '', 'ghost'), button(state.hasVault ? '自分の家計簿を開く' : '自分の家計簿を始める', 'personal', 'lock', '', 'primary'))}</div>`);
+    case 'privacy': return wrapper('保存とプライバシー', `<div class="stack-sm">
+      ${notice('家計簿データは、このブラウザー内に暗号化して保存します。', '', 'shield')}
+      <p class="small">ページを開き直すと、パスフレーズでの解除が必要です。別の端末で使うときは、設定から暗号化バックアップを書き出し、移動先で復元できます。</p>
+      ${simpleActions(button('閉じる', 'close-dialog', '', '', 'ghost'), state.mode === 'live' ? button('家計簿をロック', 'lock', 'lock', '', 'primary') : '')}</div>`);
+    case 'month': return wrapper('表示月を変更', form('month',
+      label('表示する年月', input('month', state.month, `type="month" ${MONTH_LIMITS} placeholder="2026-11" required`)),
+      simpleActions(button('今月に戻る', 'current-month', 'calendar', '', 'ghost left-action'), submit('表示する'))));
+    case 'confirm': return wrapper(modal.title, form('confirm', notice(modal.message, modal.danger ? 'warning' : '', modal.danger ? 'info' : 'check'),
+      actions(submit(modal.label, modal.danger ? 'danger' : 'primary'))));
+    case 'pass-change': return wrapper('パスフレーズを変更', form('pass-change',
+      passInput('現在のパスフレーズ', 'current') + passInput('新しいパスフレーズ（12文字以上）', 'passphrase', 'new-password')
+      + passInput('新しいパスフレーズの確認', 'repeat', 'new-password')
+      + '<p class="form-hint">変更前に作ったバックアップは、その作成時のパスフレーズで開けます。</p>',
+      actions(submit('変更する', 'primary', 'key'))));
+    case 'erase': return wrapper('端末の家計簿を削除', form('erase',
+      notice('取引、口座、予算、設定をこのブラウザーから削除します。復元には暗号化バックアップが必要です。', 'warning')
+      + passInput('現在のパスフレーズ', 'current')
+      + '<label class="check-label"><input type="checkbox" name="eraseConfirm" required><span>この端末の家計簿を削除します</span></label>',
+      actions(submit('家計簿を削除', 'danger', 'trash'))));
+    case 'backup-file': return wrapper('暗号化バックアップを復元', form('backup-file',
+      label('暗号化バックアップ', '<input type="file" name="file" accept=".json,application/json" required>')
+      + passInput('ファイルのパスフレーズ', 'passphrase')
+      + '<p class="form-hint">バックアップを書き出した時点のパスフレーズを使います。</p>',
+      actions(submit('内容を確認', 'primary', 'key'))));
+    case 'backup-preview': return wrapper('復元内容を確認', form('backup-apply',
+      notice(restoreWords(state), state.mode === 'live' ? 'warning' : '')
+      + `<table class="keys"><tbody><tr><th scope="row">家計簿</th><td>${e(modal.restored.ledger.title)}</td></tr>
+      <tr><th scope="row">取引</th><td>${modal.restored.ledger.transactions.length} 件</td></tr>
+      <tr><th scope="row">口座</th><td>${modal.restored.ledger.accounts.length} 件</td></tr>
+      <tr><th scope="row">予算</th><td>${modal.restored.ledger.budgets.length} 件</td></tr></tbody></table>`
+      + (state.mode === 'live' ? '<label class="check-label"><input type="checkbox" name="restoreConfirm" required><span>この端末の家計簿を置き換えます</span></label>' : ''),
+      actions(submit('復元する', state.mode === 'live' ? 'danger' : 'primary', 'upload'))));
+    case 'csv-file': return wrapper('取引をCSVから取り込む', form('csv-file',
+      label('取引CSV', '<input type="file" name="file" accept=".csv,text/csv" required>')
+      + '<p class="form-hint">UTF-8 または Shift_JIS。登録済みの口座名・カテゴリ名を使い、金額は正の整数で入力してください。</p>'
+      + button('空のCSVテンプレート', 'csv-template', 'download', '', 'ghost compact'),
+      actions(submit('内容を確認', 'primary', 'file'))));
+    case 'csv-preview': return csvPreview(state, modal);
+    default: throw new Error('未対応の画面です。');
+  }
+}
+
+function emptyMovement(today, month, firstAccount) {
+  return { kind: 'expense', amount: '', date: today.startsWith(month) ? today : month + '-01',
+    account: firstAccount?.id ?? '', category: '', to: '', title: '', note: '', tags: [],
+    start: today, end: '', frequency: 'monthly', paused: false };
+}
+
+function copyStats(ledger, month) {
+  const existing = new Set(ledger.budgets.filter(row => row.month === month).map(row => row.category));
+  const active = new Set(ledger.categories.filter(row => !row.archived).map(row => row.id));
+  return ledger.budgets.filter(row => row.month === shiftMonth(month, -1) && !existing.has(row.category)
+    && (!row.category || active.has(row.category))).map(row => ({ ...row, month }));
+}
+
+return { options, movementOptions, dialogHTML, emptyMovement, copyStats };
+})();
+{
+const { APP, ACCOUNT_TYPES, NAVIGATION } = modules.config;
+const { icon } = modules.icons;
+const { dialogHTML, emptyMovement, movementOptions, options, copyStats } = modules.dialogs;
+const { csvTemplate, exportCsv, previewCsv } = modules.csv;
+const { inputAmount, maps, newLedger, parseTags, scheduledRows, shiftMonth, todayISO, transactionFromSchedule, validDate, validMonth, validateLedger } = modules.ledger;
+const { sampleLedger } = modules.sample;
+const { deriveKey, loadVault, replaceVault, sealLedger, unlockLedger } = modules.vault;
+const { button, escValue, filteredTransactions, hydrate, iconButton, recordIcon, renderMain, renderShell, transactionResults } = modules.views;
+
+const main = document.querySelector('#main');
+const dialog = document.querySelector('#dialog');
+const menu = document.querySelector('#mobile-menu');
+const toast = document.querySelector('#toast');
+const announcer = document.querySelector('#announcer');
+const today = todayISO();
+const sample = validateLedger(sampleLedger(today));
+const routeNames = new Set(NAVIGATION.map(item => item.id));
+const initialFilters = () => ({ query: '', scope: 'month', kind: '', category: '', account: '', tag: '', from: '', to: '', sort: 'newest' });
+const getRoute = () => routeNames.has(location.hash.slice(1)) ? location.hash.slice(1) : '';
+const state = {
+  mode: 'loading', ledger: sample, today, month: today.slice(0, 7), view: getRoute() || 'dashboard',
+  hasVault: false, mask: false, filters: initialFilters(), page: 1, reportRange: 6, bootIssue: '',
+};
+let material = null;
+let envelope = null;
+let modal = null;
+let modalOrigin = null;
+let pendingUnlock = null;
+let busy = false;
+let sessionGeneration = 0;
+let lastDownload = null;
+
+function render() {
+  state.today = todayISO();
+  document.documentElement.dataset.accent = state.ledger.preferences.accent;
+  renderShell(state);
+  renderMain(state);
+  hydrate(document.documentElement);
+}
+
+function renderResults() {
+  const results = document.querySelector('#tx-results');
+  if (!results) return;
+  results.innerHTML = transactionResults(state);
+  hydrate(results);
+}
+
+function notify(message, warning = false) {
+  announcer.textContent = message;
+  toast.replaceChildren();
+  toast.insertAdjacentHTML('afterbegin', icon(warning ? 'info' : 'check', 19));
+  const text = document.createElement('span');
+  text.textContent = message;
+  toast.append(text);
+  toast.insertAdjacentHTML('beforeend', iconButton('通知を閉じる', 'dismiss-toast', 'close', '', 'clear tiny toast-close'));
+  toast.hidden = false;
+}
+
+function dismissToast() {
+  toast.hidden = true;
+  toast.replaceChildren();
+  announcer.textContent = '';
+}
+
+function present(next) {
+  if (menu.open) menu.close();
+  if (!dialog.open) modalOrigin = document.activeElement;
+  modal = next;
+  dialog.innerHTML = dialogHTML(state, next);
+  hydrate(dialog);
+  dialog.scrollTop = 0;
+  if (!dialog.open) dialog.showModal();
+  const first = dialog.querySelector('form input:not([type="hidden"]), form select, .dialog-actions .btn.primary');
+  first?.focus({ preventScroll: true });
+}
+
+function closeDialog(focus = true) {
+  const previous = modalOrigin;
+  modalOrigin = null;
+  modal = null;
+  if (dialog.open) dialog.close();
+  dialog.replaceChildren();
+  if (focus && previous?.isConnected) previous.focus({ preventScroll: true });
+}
+
+dialog.addEventListener('cancel', event => {
+  event.preventDefault();
+  if (!busy) closeDialog();
+});
+
+function confirm(title, message, label, intent, value = '', danger = false) {
+  present({ kind: 'confirm', title, message, label, intent, value, danger });
+}
+
+function resetFilters() {
+  state.filters = initialFilters();
+  state.page = 1;
+}
+
+function switchMonth(value, close = false) {
+  if (!validMonth(value)) return;
+  if (close) closeDialog(false);
+  state.month = value;
+  state.page = 1;
+  if (state.view === 'transactions') state.filters.scope = 'month';
+  render();
+  document.querySelector('[data-action="month-dialog"]')?.focus({ preventScroll: true });
+}
+
+function route(view) {
+  if (!routeNames.has(view)) return;
+  if (menu.open) menu.close();
+  if (dialog.open) closeDialog(false);
+  if (view !== state.view) state.page = 1;
+  state.view = view;
+  render();
+  window.scrollTo(0, 0);
+  main.focus({ preventScroll: true });
+}
+
+window.addEventListener('hashchange', () => {
+  if (location.hash !== '#main') route(getRoute() || state.ledger.preferences.startView);
+});
+
+function leaveLive(mode) {
+  sessionGeneration++;
+  closeDialog(false);
+  if (menu.open) menu.close();
+  material = null;
+  pendingUnlock = null;
+  state.ledger = sample;
+  state.mode = mode;
+  state.mask = false;
+  resetFilters();
+  dismissToast();
+  render();
+  if (mode === 'locked') main.querySelector('input[type="password"]')?.focus({ preventScroll: true });
+}
+
+window.addEventListener('pagehide', () => {
+  if (lastDownload) URL.revokeObjectURL(lastDownload);
+  lastDownload = null;
+  if (state.mode === 'live') leaveLive('locked');
+  else if (modal || pendingUnlock) {
+    sessionGeneration++;
+    pendingUnlock = null;
+    closeDialog(false);
+  }
+});
+
+function requirePersonal(next = null) {
+  if (state.mode === 'live') {
+    next?.();
+    return;
+  }
+  if (state.hasVault) {
+    leaveLive('locked');
+    pendingUnlock = next;
+  } else {
+    present({ kind: 'setup', initial: newLedger(), next, pending: null });
+  }
+}
+
+function activate(ledger, secret, saved, resume = null) {
+  const keepRoute = state.view;
+  material = secret;
+  envelope = saved;
+  state.hasVault = true;
+  state.ledger = ledger;
+  state.mode = 'live';
+  state.bootIssue = '';
+  state.view = getRoute() || (keepRoute !== 'dashboard' ? keepRoute : ledger.preferences.startView);
+  pendingUnlock = null;
+  resetFilters();
+  closeDialog(false);
+  render();
+  if (resume) resume();
+  else main.focus({ preventScroll: true });
+}
+
+async function commit(mutator, secret = material) {
+  if (state.mode !== 'live' || !secret || !envelope) throw new Error('家計簿を開いてから操作してください。');
+  const gen = sessionGeneration;
+  const draft = structuredClone(state.ledger);
+  mutator(draft);
+  const verified = validateLedger(draft);
+  const next = await sealLedger(verified, secret);
+  if (gen !== sessionGeneration) throw new Error('操作が中断されました。家計簿を開き直してください。');
+  await replaceVault(envelope.rev, next);
+  if (gen !== sessionGeneration) return;
+  state.ledger = verified;
+  envelope = next;
+  material = secret;
+}
+
+function done(message) {
+  closeDialog(false);
+  render();
+  notify(message);
+  main.focus({ preventScroll: true });
+}
+
+const newId = () => 'r-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+const txById = id => state.ledger.transactions.find(row => row.id === id);
+const accountById = id => state.ledger.accounts.find(row => row.id === id);
+const categoryById = id => state.ledger.categories.find(row => row.id === id);
+const ruleById = id => state.ledger.rules.find(row => row.id === id);
+
+function openTx(original = null, duplicate = false) {
+  if (state.mode === 'demo' && state.hasVault) {
+    requirePersonal(() => openTx());
+    return;
+  }
+  if (original && state.mask) {
+    notify('金額を表示してから操作してください。', true);
+    return;
+  }
+  const model = state.mode === 'live' ? state.ledger : newLedger();
+  const base = emptyMovement(state.today, state.month, model.accounts.find(row => !row.archived));
+  const draft = original ? { ...base, ...original, date: duplicate ? base.date : original.date } : base;
+  if (duplicate) {
+    if (!model.categories.some(row => row.id === draft.category && !row.archived)) draft.category = '';
+    if (!model.accounts.some(row => row.id === draft.to && !row.archived)) draft.to = '';
+    if (!model.accounts.some(row => row.id === draft.account && !row.archived)) draft.account = base.account;
+  }
+  present({ kind: 'tx', draft, original: duplicate ? null : original, model });
+}
+
+function openRule(original = null) {
+  if (original && state.mask) {
+    notify('金額を表示してから操作してください。', true);
+    return;
+  }
+  const base = emptyMovement(state.today, state.month, state.ledger.accounts.find(row => !row.archived));
+  present({ kind: 'rule', draft: original ? { ...base, ...original } : base, original, model: state.ledger });
+}
+
+function showFile(name, content, mime) {
+  if (lastDownload) URL.revokeObjectURL(lastDownload);
+  lastDownload = URL.createObjectURL(new Blob([content], { type: mime }));
+  const link = document.createElement('a');
+  link.href = lastDownload;
+  link.download = name;
+  document.body.append(link);
+  link.click();
+  link.remove();
+}
+
+async function downloadBackup() {
+  if (state.mode !== 'live' || !material) return;
+  const payload = await sealLedger(state.ledger, material, 'backup');
+  showFile('くらしノート-' + state.today + '.json', JSON.stringify(payload), 'application/json');
+  notify('暗号化バックアップを書き出しました。');
+}
+
+function extractText(form, field) {
+  const value = form.get(field);
+  return typeof value === 'string' ? value : '';
+}
+
+const phrasePair = data => {
+  const password = extractText(data, 'passphrase');
+  if (password !== extractText(data, 'repeat')) throw new Error('確認用のパスフレーズが一致しません。');
+  return password;
+};
+
+function requiredText(data, field, label) {
+  const value = extractText(data, field).trim();
+  if (!value) throw new Error(label + 'を入力してください。');
+  return value;
+}
+
+function readMovement(data, id, rule = false) {
+  const get = key => extractText(data, key);
+  const kind = get('kind');
+  const amount = inputAmount(get('amount'));
+  if (amount === null) throw new Error('金額は1〜999,999,999円の整数で入力してください。');
+  const account = get('account');
+  const to = kind === 'transfer' ? get('to') : '';
+  if (kind === 'transfer' && account === to) throw new Error('振替元と振替先には別の口座を指定してください。');
+  const tags = parseTags(get('tags'));
+  if (tags.length > 12 || tags.some(tag => tag.length > 24)) throw new Error('タグは12件まで、1件24文字以内で入力してください。');
+  const title = rule ? requiredText(data, 'title', '定期取引の名前') : get('title').trim();
+  const row = { id, kind, amount, account, to, category: kind === 'transfer' ? '' : get('category'), title, note: get('note'), tags };
+  const date = get(rule ? 'start' : 'date');
+  if (!validDate(date)) throw new Error('日付を確認してください。');
+  return { row, date };
+}
+
+async function submitMovement(form, editing) {
+  const original = editing.original;
+  const rule = editing.kind === 'rule';
+  const { row, date } = readMovement(form, original?.id ?? newId(), rule);
+  if (rule) {
+    const end = extractText(form, 'end');
+    if (end && (!validDate(end) || end < date)) throw new Error('終了日は開始日以降の日付を入力してください。');
+    Object.assign(row, { start: date, end, frequency: extractText(form, 'frequency'), paused: form.has('paused') });
+    await commit(draft => {
+      if (original) draft.rules = draft.rules.map(item => item.id === row.id ? row : item);
+      else draft.rules.push(row);
+    });
+    done('定期取引を保存しました。');
+    return;
+  }
+  Object.assign(row, { date, scheduledKey: original?.scheduledKey ?? '' });
+  if (state.mode === 'demo') {
+    const initial = structuredClone(editing.model);
+    initial.transactions.push(row);
+    const pending = { ...editing, draft: { ...editing.draft, ...row } };
+    present({ kind: 'setup', initial: validateLedger(initial), pending, savedMonth: date.slice(0, 7) });
+    return;
+  }
+  await commit(draft => {
+    if (original) draft.transactions = draft.transactions.map(item => item.id === row.id ? row : item);
+    else draft.transactions.push(row);
+  });
+  state.month = date.slice(0, 7);
+  state.page = 1;
+  done('取引を保存しました。');
+}
+
+async function submitName(form, item) {
+  const account = item.kind === 'account';
+  const noun = account ? '口座名' : 'カテゴリ名';
+  const id = item.row?.id ?? newId();
+  const name = requiredText(form, 'name', noun);
+  const type = extractText(form, account ? 'type' : 'kind');
+  const color = extractText(form, 'color');
+  const archived = item.row?.archived ?? false;
+  const opening = account ? inputAmount(extractText(form, 'opening'), true) : 0;
+  const row = { id, name, type, color, archived, ...(account ? { opening } : { icon: extractText(form, 'icon') }) };
+  if (account && opening === null) throw new Error('開始残高は整数で入力してください。');
+  await commit(ledger => {
+    const list = account ? ledger.accounts : ledger.categories;
+    const index = list.findIndex(existing => existing.id === id);
+    if (list.some(existing => existing.id !== id && (account || existing.type === type)
+      && existing.name.normalize('NFKC').toLowerCase() === name.normalize('NFKC').toLowerCase())) {
+      throw new Error('同じ' + noun + 'が登録されています。');
+    }
+    if (index === -1) list.push(row);
+    else list[index] = row;
+  });
+  done((account ? '口座' : 'カテゴリ') + 'を保存しました。');
+}
+
+async function submitBudget(data) {
+  const category = extractText(data, 'category');
+  const amount = inputAmount(extractText(data, 'amount'));
+  if (amount === null) throw new Error('予算額は1〜999,999,999円の整数で入力してください。');
+  await commit(ledger => {
+    ledger.budgets = ledger.budgets.filter(row => row.month !== state.month || row.category !== category);
+    ledger.budgets.push({ month: state.month, category, amount });
+  });
+  done('予算を保存しました。');
+}
+
+async function readUpload(file, csv = false) {
+  if (!(file instanceof File) || !file.size) throw new Error('ファイルを選択してください。');
+  if (file.size > APP.maxFileBytes) throw new Error('16 MB 以下のファイルを選択してください。');
+  const bytes = await file.arrayBuffer();
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    if (csv) {
+      try {
+        return new TextDecoder('shift_jis', { fatal: true }).decode(bytes);
+      } catch {
+        throw new Error('CSVを UTF-8 または Shift_JIS で保存してください。');
+      }
+    }
+    throw new Error('UTF-8 の暗号化バックアップファイルを選択してください。');
+  }
+}
+
+function dueRows() {
+  return scheduledRows(state.ledger, state.month, todayISO());
+}
+
+async function submitConfirm(item) {
+  const key = item.value;
+  let message;
+  await commit(ledger => {
+    switch (item.intent) {
+      case 'delete-tx':
+        ledger.transactions = ledger.transactions.filter(row => row.id !== key);
+        message = '取引を削除しました。';
+        break;
+      case 'delete-rule':
+        ledger.rules = ledger.rules.filter(row => row.id !== key);
+        ledger.skipped = ledger.skipped.filter(row => !row.startsWith(key + '/'));
+        message = '定期取引を削除しました。';
+        break;
+      case 'delete-budget':
+        ledger.budgets = ledger.budgets.filter(row => row.month !== state.month || row.category !== key);
+        message = '予算を削除しました。';
+        break;
+      case 'archive-account':
+      case 'archive-category': {
+        const list = item.intent === 'archive-account' ? ledger.accounts : ledger.categories;
+        const row = list.find(item => item.id === key);
+        if (!row) throw new Error('対象が見つかりません。');
+        row.archived = !row.archived;
+        message = row.archived ? '保管しました。' : '保管から戻しました。';
+        break;
+      }
+      case 'copy-budgets': {
+        const additions = copyStats(ledger, state.month);
+        ledger.budgets.push(...additions);
+        message = additions.length + ' 件の予算をコピーしました。';
+        break;
+      }
+      case 'apply-due':
+      case 'record-due': {
+        const dues = dueRows().filter(row => row.status === 'due' && (!key || row.key === key));
+        if (!dues.length) throw new Error('記録できる予定がありません。');
+        ledger.transactions.push(...dues.map(row => transactionFromSchedule(row, newId())));
+        message = dues.length + ' 件の定期取引を記録しました。';
+        break;
+      }
+      case 'skip-due': {
+        if (!dueRows().some(row => row.status === 'due' && row.key === key)) throw new Error('見送る予定がありません。');
+        ledger.skipped.push(key);
+        message = 'この予定を見送りました。';
+        break;
+      }
+      case 'unskip-due':
+        ledger.skipped = ledger.skipped.filter(row => row !== key);
+        message = '見送った予定を戻しました。';
+        break;
+      default: throw new Error('操作を確認してください。');
+    }
+  });
+  done(message);
+}
+
+async function submitForm(type, data, activeModal) {
+  switch (type) {
+    case 'unlock': {
+      const gen = sessionGeneration;
+      const saved = await loadVault();
+      if (!saved) {
+        envelope = null;
+        state.hasVault = false;
+        leaveLive('demo');
+        notify('このブラウザーに保存された家計簿が見つかりません。', true);
+        return;
+      }
+      const opened = await unlockLedger(saved, extractText(data, 'passphrase'));
+      if (gen === sessionGeneration) activate(opened.ledger, opened.material, saved, pendingUnlock);
+      return;
+    }
+    case 'setup': {
+      const gen = sessionGeneration;
+      const secret = await deriveKey(phrasePair(data));
+      const initial = validateLedger(activeModal.initial);
+      const saved = await sealLedger(initial, secret);
+      if (gen !== sessionGeneration) return;
+      await replaceVault(null, saved);
+      if (gen !== sessionGeneration) return;
+      if (activeModal.savedMonth) state.month = activeModal.savedMonth;
+      activate(initial, secret, saved, activeModal.next);
+      notify(activeModal.pending ? '家計簿を作成し、最初の取引を保存しました。' : '暗号化した家計簿を作成しました。');
+      return;
+    }
+    case 'tx':
+    case 'rule': await submitMovement(data, activeModal); return;
+    case 'account':
+    case 'category': await submitName(data, activeModal); return;
+    case 'budget': await submitBudget(data); return;
+    case 'month': {
+      const value = extractText(data, 'month');
+      if (!validMonth(value)) throw new Error('表示する年月を確認してください。');
+      switchMonth(value, true);
+      return;
+    }
+    case 'appearance': {
+      const title = requiredText(data, 'title', '家計簿の名前');
+      const preferences = { accent: extractText(data, 'accent'), startView: extractText(data, 'startView') };
+      await commit(ledger => Object.assign(ledger, { title, preferences }));
+      done('表示設定を保存しました。');
+      return;
+    }
+    case 'pass-change': {
+      await unlockLedger(envelope, extractText(data, 'current'));
+      const next = await deriveKey(phrasePair(data));
+      await commit(() => {}, next);
+      done('パスフレーズを変更しました。');
+      return;
+    }
+    case 'erase': {
+      if (!data.has('eraseConfirm')) throw new Error('削除の確認が必要です。');
+      await unlockLedger(envelope, extractText(data, 'current'));
+      if (state.mode !== 'live' || !envelope) return;
+      await replaceVault(envelope.rev, null);
+      envelope = null;
+      state.hasVault = false;
+      leaveLive('demo');
+      notify('このブラウザーの家計簿を削除しました。');
+      return;
+    }
+    case 'backup-file': {
+      const raw = await readUpload(data.get('file'));
+      let file;
+      try { file = JSON.parse(raw); } catch { throw new Error('バックアップファイルの形式を確認してください。'); }
+      const restored = await unlockLedger(file, extractText(data, 'passphrase'), 'backup');
+      if (modal === activeModal) present({ kind: 'backup-preview', restored });
+      return;
+    }
+    case 'backup-apply': {
+      const restore = activeModal.restored;
+      if (state.mode === 'live') {
+        if (!data.has('restoreConfirm')) throw new Error('置き換えの確認が必要です。');
+        await commit(ledger => Object.assign(ledger, restore.ledger));
+        done('バックアップから家計簿を復元しました。');
+      } else {
+        const gen = sessionGeneration;
+        const saved = await sealLedger(restore.ledger, restore.material);
+        if (gen !== sessionGeneration) return;
+        await replaceVault(null, saved);
+        if (gen !== sessionGeneration) return;
+        activate(restore.ledger, restore.material, saved);
+        notify('バックアップから家計簿を復元しました。');
+      }
+      return;
+    }
+    case 'csv-file': {
+      const file = await readUpload(data.get('file'), true);
+      if (modal === activeModal) present({ kind: 'csv-preview', result: previewCsv(file, state.ledger) });
+      return;
+    }
+    case 'csv-apply': {
+      const { rows, errors } = activeModal.result;
+      if (errors.length || !rows.length) throw new Error('取り込める有効な行がありません。');
+      await commit(ledger => ledger.transactions.push(...rows.map(row => ({ ...row, id: newId() }))));
+      done(rows.length + ' 件の取引を取り込みました。');
+      return;
+    }
+    case 'confirm': await submitConfirm(activeModal); return;
+    default: throw new Error('操作を確認してください。');
+  }
+}
+
+document.addEventListener('submit', async event => {
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement) || !form.dataset.form) return;
+  event.preventDefault();
+  if (busy) return;
+  const activeModal = modal;
+  const controls = [...form.querySelectorAll('button[type="submit"]')];
+  const data = new FormData(form);
+  busy = true;
+  controls.forEach(control => { control.disabled = true; });
+  form.setAttribute('aria-busy', 'true');
+  const alert = form.querySelector('.form-error');
+  if (alert) {
+    alert.hidden = true;
+    alert.textContent = '';
+  }
+  try {
+    await submitForm(form.dataset.form, data, activeModal);
+  } catch (error) {
+    if (alert?.isConnected) {
+      alert.textContent = error.message || '操作を完了できませんでした。';
+      alert.hidden = false;
+      alert.focus({ preventScroll: true });
+    } else if (form.isConnected) notify('操作を完了できませんでした。', true);
+  } finally {
+    for (const key of ['passphrase', 'repeat', 'current']) data.delete(key);
+    controls.forEach(control => { control.disabled = false; });
+    form.removeAttribute('aria-busy');
+    busy = false;
+  }
+});
+
+function updateMovementKind(element) {
+  const form = element.closest('form');
+  const kind = element.dataset.kind;
+  const kindInput = form.elements.namedItem('kind');
+  kindInput.value = kind;
+  for (const item of form.querySelectorAll('[data-action="form-kind"]')) item.setAttribute('aria-pressed', String(item.dataset.kind === kind));
+  if (modal.kind === 'category') return;
+  const model = state.mode === 'live' ? state.ledger : modal.model;
+  const category = form.elements.namedItem('category');
+  const account = form.elements.namedItem('account');
+  const to = form.elements.namedItem('to');
+  const values = movementOptions(model, kind, modal.original?.category ?? '', account.value, modal.original?.to ?? '');
+  category.innerHTML = options(values.categories, category.value);
+  const transfer = kind === 'transfer';
+  form.querySelector('[data-movement-label="account"]').textContent = transfer ? '振替元' : '口座';
+  for (const [field, visible] of [[category, !transfer], [to, transfer]]) {
+    field.closest('[data-movement-field]').hidden = !visible;
+    field.disabled = !visible;
+    field.required = visible;
+  }
+}
+
+function updateChoice(event) {
+  const field = event.target;
+  if (!(field instanceof HTMLSelectElement) || !modal || !dialog.contains(field)) return;
+  const form = field.form;
+  if (['account', 'category'].includes(modal.kind)) {
+    const color = form.elements.namedItem('color').value;
+    const shape = modal.kind === 'account' ? ACCOUNT_TYPES[form.elements.namedItem('type').value].icon : form.elements.namedItem('icon').value;
+    const preview = form.querySelector('[data-icon-preview]');
+    preview.firstElementChild.outerHTML = recordIcon(shape, color);
+    hydrate(preview);
+  }
+  if (modal.kind === 'budget' && field.name === 'category') {
+    const saved = state.ledger.budgets.find(row => row.month === state.month && row.category === field.value);
+    form.elements.namedItem('amount').value = saved?.amount ?? '';
+    form.querySelector('[data-budget-remove]').innerHTML = saved ? button('この予算を削除', 'delete-budget', 'trash', escValue('id', field.value), 'ghost danger-text') : '';
+  }
+}
+
+function updateFilter(event) {
+  const field = event.target;
+  const key = field.dataset?.filter;
+  if (event.isComposing || !key || !Object.hasOwn(state.filters, key)) return;
+  if (['from', 'to'].includes(key) && field.value && !validDate(field.value)) return;
+  state.filters[key] = field.value;
+  state.page = 1;
+  renderResults();
+}
+
+document.addEventListener('input', event => {
+  if (event.target.dataset?.filter === 'query') updateFilter(event);
+});
+document.addEventListener('compositionend', event => {
+  if (event.target.dataset?.filter === 'query') updateFilter(event);
+});
+document.addEventListener('change', event => {
+  if (event.target.dataset?.filter !== 'query') updateFilter(event);
+  updateChoice(event);
+});
+
+async function handleAction(element) {
+  const { action, id, key } = element.dataset;
+  switch (action) {
+    case 'mask':
+      if (menu.open) menu.close();
+      state.mask = !state.mask;
+      if (state.mask && state.filters.sort === 'amount') state.filters.sort = 'newest';
+      render();
+      document.querySelector('[data-action="mask"]:not(.bottom-item)')?.focus({ preventScroll: true });
+      return;
+    case 'new-tx': openTx(); return;
+    case 'open-tx': {
+      const row = txById(id);
+      if (row) present({ kind: 'tx-detail', row });
+      return;
+    }
+    case 'edit-tx':
+    case 'duplicate-tx': {
+      const row = txById(id);
+      if (row) openTx(row, action === 'duplicate-tx');
+      return;
+    }
+    case 'delete-tx': {
+      const row = txById(id);
+      if (row && state.mode === 'live') confirm('取引を削除', row.scheduledKey
+        ? 'この取引を削除します。定期取引の予定は未記録に戻ります。'
+        : 'この取引を削除します。口座残高と収支の集計も更新されます。', '削除する', 'delete-tx', id, true);
+      return;
+    }
+    case 'new-account': requirePersonal(() => present({ kind: 'account' })); return;
+    case 'new-category': requirePersonal(() => present({ kind: 'category' })); return;
+    case 'edit-account':
+    case 'edit-category': {
+      const account = action === 'edit-account';
+      if (account && state.mask) {
+        notify('金額を表示してから口座を編集してください。', true);
+        return;
+      }
+      if (state.mode === 'demo') { present({ kind: 'demo-info' }); return; }
+      const row = account ? accountById(id) : categoryById(id);
+      if (row) present({ kind: account ? 'account' : 'category', row });
+      return;
+    }
+    case 'archive-account':
+    case 'archive-category': {
+      const row = action === 'archive-account' ? accountById(id) : categoryById(id);
+      if (!row) return;
+      confirm(row.archived ? '保管から戻す' : '保管する', row.archived
+        ? '新しい取引で選べるようにします。'
+        : '過去の記録を保ったまま、新しい取引の選択肢から外します。関連する定期取引は停止されます。',
+      row.archived ? '保管から戻す' : '保管する', action, id);
+      return;
+    }
+    case 'new-budget':
+    case 'edit-budget':
+      if (state.mask) { notify('金額を表示してから予算を編集してください。', true); return; }
+      requirePersonal(() => present({ kind: 'budget', category: state.ledger.categories.some(row => row.id === id) ? id : '' }));
+      return;
+    case 'delete-budget':
+      confirm('予算を削除', '選択した月のこの予算を削除します。', '削除する', action, id ?? '', true);
+      return;
+    case 'copy-budgets':
+      requirePersonal(() => {
+        const count = copyStats(state.ledger, state.month).length;
+        if (count) confirm('前月の予算をコピー', '前月の予算から ' + count + ' 件を追加します。設定済みの予算はそのまま使います。', 'コピーする', action);
+        else notify('追加できる前月の予算はありません。', true);
+      });
+      return;
+    case 'new-rule': requirePersonal(() => openRule()); return;
+    case 'edit-rule': {
+      const row = ruleById(id);
+      if (state.mode === 'demo') present({ kind: 'demo-info' });
+      else if (row) openRule(row);
+      return;
+    }
+    case 'delete-rule':
+      confirm('定期取引を削除', '定期取引の予定を削除します。記録した取引は取引一覧から確認できます。', '削除する', action, id, true);
+      return;
+    case 'record-due':
+    case 'apply-due':
+      if (state.mode === 'demo') { present({ kind: 'demo-info' }); return; }
+      confirm('定期取引を記録', (action === 'apply-due' ? '今表示している月の、期限が来た未記録の予定を一括で登録します。' : 'この予定を取引として登録します。'), '記録する', action, key ?? '');
+      return;
+    case 'skip-due':
+    case 'unskip-due':
+      if (state.mode === 'demo') { present({ kind: 'demo-info' }); return; }
+      confirm(action === 'skip-due' ? 'この予定を見送る' : 'この予定を戻す',
+        action === 'skip-due' ? 'この日付の予定を今回だけ見送ります。一覧から元に戻せます。' : 'この予定を記録できる状態に戻します。',
+        action === 'skip-due' ? '見送る' : '戻す', action, key);
+      return;
+    case 'previous-month': switchMonth(shiftMonth(state.month, -1)); return;
+    case 'next-month': switchMonth(shiftMonth(state.month, 1)); return;
+    case 'chart-month': switchMonth(element.dataset.month); return;
+    case 'current-month': switchMonth(todayISO().slice(0, 7), true); return;
+    case 'month-dialog': present({ kind: 'month' }); return;
+    case 'report-range':
+      state.reportRange = Number(element.dataset.range) === 12 ? 12 : 6;
+      render();
+      document.querySelector('[data-action="report-range"][data-range="' + state.reportRange + '"]')?.focus({ preventScroll: true });
+      return;
+    case 'tx-next':
+    case 'tx-prev':
+      state.page = Math.max(1, state.page + (action === 'tx-next' ? 1 : -1));
+      renderResults();
+      document.querySelector('#tx-results .pagination button:not(:disabled)')?.focus({ preventScroll: true });
+      return;
+    case 'clear-filters': resetFilters(); render(); document.querySelector('[data-filter="query"]')?.focus(); return;
+    case 'privacy-info': present({ kind: 'privacy' }); return;
+    case 'demo-info': present({ kind: 'demo-info' }); return;
+    case 'personal': requirePersonal(); return;
+    case 'view-demo': leaveLive('demo'); main.focus({ preventScroll: true }); return;
+    case 'lock': leaveLive('locked'); return;
+    case 'appearance': requirePersonal(() => present({ kind: 'appearance' })); return;
+    case 'change-pass': requirePersonal(() => present({ kind: 'pass-change' })); return;
+    case 'erase-ledger': requirePersonal(() => present({ kind: 'erase' })); return;
+    case 'back-to-draft': if (modal?.pending) present(modal.pending); return;
+    case 'form-kind': updateMovementKind(element); return;
+    case 'backup-export':
+      busy = true;
+      try { await downloadBackup(); } finally { busy = false; }
+      return;
+    case 'backup-import':
+      if (state.mode === 'demo' && state.hasVault) requirePersonal(() => present({ kind: 'backup-file' }));
+      else present({ kind: 'backup-file' });
+      return;
+    case 'csv-import': requirePersonal(() => present({ kind: 'csv-file' })); return;
+    case 'csv-file': present({ kind: 'csv-file' }); return;
+    case 'csv-template': showFile('くらしノート-取引テンプレート.csv', csvTemplate(), 'text/csv;charset=utf-8'); return;
+    case 'csv-export-list':
+    case 'csv-export-all': {
+      if (state.mask) return;
+      const records = action === 'csv-export-list' ? filteredTransactions(state) : state.ledger.transactions;
+      showFile('くらしノート-' + (action === 'csv-export-list' && state.filters.scope === 'month' ? state.month : state.today) + '.csv', exportCsv(records, maps(state.ledger)), 'text/csv;charset=utf-8');
+      notify('CSVを書き出しました。');
+      return;
+    }
+    case 'close-dialog': closeDialog(); return;
+    case 'mobile-menu': if (!menu.open) menu.showModal(); return;
+    case 'close-menu': if (menu.open) menu.close(); return;
+    case 'dismiss-toast': dismissToast(); return;
+  }
+}
+
+document.addEventListener('click', async event => {
+  const anchor = event.target.closest?.('a[href^="#"]');
+  if (anchor && routeNames.has(anchor.getAttribute('href').slice(1))) {
+    if (busy) event.preventDefault();
+    else if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey && event.button === 0) {
+      event.preventDefault();
+      const view = anchor.getAttribute('href').slice(1);
+      if (location.hash !== '#' + view) {
+        try { history.pushState(null, '', '#' + view); }
+        catch { location.hash = view; }
+      }
+      dismissToast();
+      route(view);
+    }
+    return;
+  }
+  const element = event.target.closest?.('button[data-action]');
+  if (!element || element.disabled || busy) return;
+  if (element.dataset.action !== 'dismiss-toast') dismissToast();
+  try {
+    await handleAction(element);
+  } catch (error) {
+    notify(error.message || '操作を完了できませんでした。', true);
+  }
+});
+
+render();
+try {
+  envelope = await loadVault();
+  state.hasVault = Boolean(envelope);
+  state.mode = state.hasVault ? 'locked' : 'demo';
+} catch (error) {
+  state.mode = 'demo';
+  state.bootIssue = error.message;
+}
+render();
+
+}
+})().catch(error => {
+  console.error(error);
+  const main = document.getElementById("main");
+  main.textContent = "くらしノートを起動できませんでした。最新版のブラウザーで開き直してください。詳細: " + error.message;
+});
