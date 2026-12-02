@@ -3,16 +3,17 @@
 const modules = Object.create(null);
 modules.config = (() => {
 const APP = Object.freeze({
-  name: 'くらしノート',
+  name: 'つかうぶん',
   locale: 'ja-JP',
   timeZone: 'Asia/Tokyo',
   currency: 'JPY',
   storageName: 'kurashi-note-ledger-v1',
-  schema: 1,
+  schema: 2,
   firstYear: 1900,
   lastYear: 2099,
   maxAmount: 999_999_999,
   maxTransactions: 30_000,
+  maxPurchaseGoals: 100,
   maxFileBytes: 16 * 1024 * 1024,
   sourcePage: null,
 });
@@ -68,6 +69,7 @@ const CATEGORY_ICONS = ['tag', 'utensils', 'house', 'bolt', 'basket', 'sparkles'
 
 const NAVIGATION = [
   { id: 'dashboard', name: 'ダッシュボード', icon: 'dashboard' },
+  { id: 'purchase', name: '購入計画', icon: 'gift' },
   { id: 'transactions', name: '取引一覧', icon: 'list' },
   { id: 'budgets', name: '予算管理', icon: 'target' },
   { id: 'reports', name: 'レポート', icon: 'chart' },
@@ -154,6 +156,7 @@ const DAY = 86_400_000;
 const ID = /^[a-zA-Z0-9_-]{1,72}$/;
 const ISO = /^(\d{4})-(\d{2})-(\d{2})$/;
 const MONTH = /^(\d{4})-(0[1-9]|1[0-2])$/;
+const PLAN_AMOUNTS = ['income', 'fixed', 'living', 'saving', 'available'];
 const own = (dict, key) => typeof key === 'string' && Object.hasOwn(dict, key);
 const list = (value, limit) => Array.isArray(value) && value.length <= limit;
 const goodText = (value, max, required = false) => typeof value === 'string' && value.length <= max && (!required || value.trim().length > 0);
@@ -195,9 +198,9 @@ function recentMonths(month, count) {
 }
 
 function inputAmount(input, signed = false) {
-  const value = String(input).normalize('NFKC').trim().replace(/^[¥￥]/, '').replaceAll(',', '').replaceAll('−', '-');
-  if (!/^-?\d{1,9}$/.test(value)) return null;
-  const amount = Number(value);
+  const value = String(input).normalize('NFKC').trim().replace(/^¥/, '').replaceAll('−', '-');
+  if (!/^-?(?:\d{1,9}|\d{1,3}(?:,\d{3}){1,2})$/.test(value)) return null;
+  const amount = Number(value.replaceAll(',', ''));
   return goodAmount(amount, signed ? -APP.maxAmount : 1) ? amount : null;
 }
 
@@ -214,16 +217,18 @@ function newLedger() {
     accounts: ACCOUNTS.map(item => ({ ...item, archived: false })),
     transactions: [],
     budgets: [],
+    purchasePlan: null,
+    purchaseGoals: [],
     rules: [],
     skipped: [],
   };
 }
 
 function validateLedger(raw) {
-  if (!isRecord(raw) || raw.version !== APP.schema) throw new Error('対応していない家計簿データの形式です。');
+  if (!isRecord(raw) || ![1, APP.schema].includes(raw.version)) throw new Error('対応していない家計簿データの形式です。');
   const invalid = message => { throw new Error(message); };
   if (!goodText(raw.title, 32, true) || !isRecord(raw.preferences) || !own(ACCENTS, raw.preferences.accent)
-    || !['dashboard', 'transactions'].includes(raw.preferences.startView)) {
+    || !['dashboard', 'transactions', 'purchase'].includes(raw.preferences.startView)) {
     invalid('家計簿の設定を読み込めません。');
   }
   if (!list(raw.categories, 250) || !list(raw.accounts, 100) || !list(raw.transactions, APP.maxTransactions)
@@ -285,6 +290,26 @@ function validateLedger(raw) {
     budgetKeys.add(row.month + '/' + row.category);
     return { month: row.month, category: row.category, amount: row.amount };
   });
+  let purchasePlan = null;
+  let purchaseGoals = [];
+  if (raw.version === APP.schema) {
+    if (raw.purchasePlan !== null) {
+      const plan = raw.purchasePlan;
+      if (!isRecord(plan) || !validMonth(plan.baseMonth) || !PLAN_AMOUNTS.every(key => goodAmount(plan[key], 0))) {
+        invalid('購入予算の形式に問題があります。');
+      }
+      purchasePlan = { baseMonth: plan.baseMonth, ...Object.fromEntries(PLAN_AMOUNTS.map(key => [key, plan[key]])) };
+    }
+    if (!list(raw.purchaseGoals, APP.maxPurchaseGoals)) invalid('購入目標の件数または形式に問題があります。');
+    const goalIds = new Set();
+    purchaseGoals = raw.purchaseGoals.map(row => {
+      if (!isRecord(row) || !goodId(row.id) || goalIds.has(row.id) || !goodText(row.name, 48, true) || !goodAmount(row.amount)) {
+        invalid('購入目標の形式に問題があります。');
+      }
+      goalIds.add(row.id);
+      return { id: row.id, name: row.name, amount: row.amount };
+    });
+  }
   const ruleIds = new Set();
   const rules = raw.rules.map(row => {
     if (!movement(row) || !goodText(row.title, 80, true) || !validDate(row.start) || !own(FREQUENCIES, row.frequency)
@@ -301,7 +326,7 @@ function validateLedger(raw) {
   return {
     version: APP.schema, title: raw.title,
     preferences: { accent: raw.preferences.accent, startView: raw.preferences.startView },
-    categories, accounts, transactions, budgets, rules, skipped: [...skipped],
+    categories, accounts, transactions, budgets, purchasePlan, purchaseGoals, rules, skipped: [...skipped],
   };
 }
 
@@ -353,6 +378,25 @@ function budgetStatus(ledger, month, totals) {
   return { amount, used: totals.expense, explicit: explicit?.amount ?? null, categories };
 }
 
+function purchaseForecast(ledger, month) {
+  const plan = ledger.purchasePlan;
+  const monthly = plan ? plan.income - plan.fixed - plan.living - plan.saving : 0;
+  const stale = Boolean(plan && plan.baseMonth !== month);
+  const remainingMonths = (APP.lastYear - Number(month.slice(0, 4))) * 12 + 12 - Number(month.slice(5));
+  let required = 0;
+  const goals = ledger.purchaseGoals.map(goal => {
+    if (!plan || stale) return { ...goal, month: null, status: stale ? 'stale' : 'unset' };
+    required += goal.amount;
+    const missing = required - plan.available;
+    if (missing <= 0) return { ...goal, month, status: 'scheduled' };
+    if (monthly <= 0) return { ...goal, month: null, status: 'shortfall' };
+    const delay = Math.ceil(missing / monthly);
+    if (delay > remainingMonths) return { ...goal, month: null, status: 'out-of-range' };
+    return { ...goal, month: shiftMonth(month, delay), status: 'scheduled' };
+  });
+  return { monthly, stale, goals };
+}
+
 function dueDates(rule, month) {
   const first = month + '-01';
   const last = monthEnd(month);
@@ -391,7 +435,7 @@ function transactionFromSchedule(item, id) {
   return { id, kind, amount, title, note, account, to, category, tags, date: item.date, scheduledKey: item.key };
 }
 
-return { todayISO, validDate, validMonth, shiftMonth, monthEnd, recentMonths, inputAmount, parseTags, newLedger, validateLedger, maps, monthTotals, balances, budgetStatus, dueDates, scheduledRows, transactionFromSchedule };
+return { todayISO, validDate, validMonth, shiftMonth, monthEnd, recentMonths, inputAmount, parseTags, newLedger, validateLedger, maps, monthTotals, balances, budgetStatus, purchaseForecast, dueDates, scheduledRows, transactionFromSchedule };
 })();
 modules.sample = (() => {
 const { newLedger, shiftMonth, monthEnd } = modules.ledger;
@@ -455,6 +499,13 @@ function sampleLedger(today) {
   const budgetAmounts = { food: 65_000, housing: 90_000, utility: 35_000, daily: 30_000, fun: 28_000, transport: 20_000, health: 20_000, other: 12_000 };
   data.budgets = [shiftMonth(current, -1), current].flatMap(month =>
     Object.entries(budgetAmounts).map(([category, amount]) => ({ month, category, amount })));
+  data.purchasePlan = {
+    baseMonth: current, income: 300_000, fixed: 140_000, living: 100_000, saving: 30_000, available: 20_000,
+  };
+  data.purchaseGoals = [
+    { id: 'sample-goal-trip', name: '温泉旅行', amount: 50_000 },
+    { id: 'sample-goal-chair', name: 'デスクチェア', amount: 38_000 },
+  ];
   data.rules = [
     { id: 'sample-rule-rent', kind: 'expense', amount: 84_000, title: '家賃', note: '', account: 'bank', to: '', category: 'housing', tags: [], start: shiftMonth(current, -5) + '-01', end: '', frequency: 'monthly', paused: false },
     { id: 'sample-rule-salary', kind: 'income', amount: 356_000, title: '給与振込', note: '', account: 'bank', to: '', category: 'salary', tags: [], start: shiftMonth(current, -5) + '-25', end: '', frequency: 'monthly', paused: false },
@@ -792,7 +843,7 @@ return { RevisionConflict, checkPassphrase, deriveKey, sealLedger, unlockLedger,
 modules.views = (() => {
 const { APP, ACCENTS, ACCOUNT_TYPES, FREQUENCIES, KINDS, NAVIGATION, PALETTE } = modules.config;
 const { icon } = modules.icons;
-const { balances, budgetStatus, maps, monthEnd, monthTotals, recentMonths, scheduledRows, shiftMonth, validMonth } = modules.ledger;
+const { balances, budgetStatus, maps, monthEnd, monthTotals, purchaseForecast, recentMonths, scheduledRows, shiftMonth, validMonth } = modules.ledger;
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -861,8 +912,8 @@ function renderShell(state) {
   const brand = css => `<a class="brand ${css}" href="#dashboard" aria-label="${e(title)} ホーム"><span class="brand-mark">${icon('leaf', 23)}</span><span class="brand-text">${e(title)}</span></a>`;
   const navLink = (item, css = 'nav-item', label = item.name) =>
     `<a class="${css}" href="#${item.id}" ${current.id === item.id && state.mode !== 'locked' ? 'aria-current="page"' : ''}>${icon(item.icon, css === 'nav-item' ? 18 : 19)}<span>${e(label)}</span></a>`;
-  const menu = NAVIGATION.slice(0, 4);
-  const manage = NAVIGATION.slice(4);
+  const menu = NAVIGATION.slice(0, 5);
+  const manage = NAVIGATION.slice(5);
   document.querySelector('#sidebar').innerHTML = `${brand('')}<nav class="side-navigation" aria-label="メインメニュー">
     <p class="nav-caption">家計簿</p><div class="nav-links">${menu.map(item => navLink(item)).join('')}</div>
     <hr class="side-separator"><p class="nav-caption">管理</p><div class="nav-links">${manage.map(item => navLink(item)).join('')}</div>
@@ -878,11 +929,13 @@ function renderShell(state) {
       ${state.mode === 'locked' || state.mode === 'loading' ? '' : iconButton(mask, 'mask', state.mask ? 'eye-off' : 'eye', `aria-pressed="${state.mask}"`, 'privacy-toggle')}
       ${state.mode === 'locked' || state.mode === 'loading' ? '' : button('取引を追加', 'new-tx', 'plus', '', 'primary')}
     </div>`;
-  const labels = ['ホーム', '取引', '予算', '分析'];
-  document.querySelector('#bottom-nav').innerHTML = menu.map((item, index) => navLink(item, 'bottom-item', labels[index])).join('')
-    + `<button type="button" class="bottom-item ${manage.includes(current) ? 'active' : ''}" data-action="mobile-menu" aria-haspopup="dialog">${icon('more', 20)}<span>その他</span></button>`;
+  const bottomLabels = { dashboard: 'ホーム', purchase: '購入計画', transactions: '取引', budgets: '予算' };
+  const mobileMore = NAVIGATION.filter(item => !Object.hasOwn(bottomLabels, item.id));
+  document.querySelector('#bottom-nav').innerHTML = NAVIGATION.filter(item => Object.hasOwn(bottomLabels, item.id))
+    .map(item => navLink(item, 'bottom-item', bottomLabels[item.id])).join('')
+    + `<button type="button" class="bottom-item ${mobileMore.includes(current) ? 'active' : ''}" data-action="mobile-menu" aria-haspopup="dialog">${icon('more', 20)}<span>その他</span></button>`;
   document.querySelector('#mobile-menu').innerHTML = `<div class="inline space-between"><strong>メニュー</strong>${iconButton('閉じる', 'close-menu', 'close', '', 'clear tiny')}</div>
-    <nav aria-label="その他のメニュー" class="nav-links">${manage.map(item => navLink(item)).join('')}</nav>
+    <nav aria-label="その他のメニュー" class="nav-links">${mobileMore.map(item => navLink(item)).join('')}</nav>
     <div class="inline wrap section-gap">${button(mask, 'mask', state.mask ? 'eye-off' : 'eye', '', 'compact')}
     ${button('保存とプライバシー', 'privacy-info', 'shield', '', 'compact')}</div>`;
   document.title = (state.mode === 'locked' ? 'ロック中' : current.name) + ' | ' + title;
@@ -1040,6 +1093,31 @@ function dashBudget(state, budget, refs) {
     </section>`;
 }
 
+function purchaseTiming(goal, month) {
+  switch (goal.status) {
+    case 'scheduled': return goal.month === month ? '今月購入可能' : monthLabel(goal.month);
+    case 'unset': return '購入予算の設定待ち';
+    case 'stale': return '購入資金の更新待ち';
+    case 'shortfall': return '資金不足で未定';
+    case 'out-of-range': return (APP.lastYear + 1) + '年以降';
+    default: return '未定';
+  }
+}
+
+function dashPurchase(state) {
+  const month = state.today.slice(0, 7);
+  const { goals } = purchaseForecast(state.ledger, month);
+  const first = goals[0];
+  const summary = first && !state.mask
+    ? first.name + ' ／ ' + purchaseTiming(first, month)
+    : '毎月の予算から、欲しいものを買える月を確認できます。';
+  return `<section class="panel purchase-banner" aria-labelledby="dashboard-purchase-title">
+    ${recordIcon('gift', 'forest')}<div class="purchase-banner-copy">
+      <h2 id="dashboard-purchase-title">購入計画</h2><p>${e(summary)}</p></div>
+    <a href="#purchase" class="btn soft compact">購入計画を開く${icon('right', 15)}</a>
+  </section>`;
+}
+
 function dashboard(state) {
   const { ledger, month, today } = state;
   const refs = maps(ledger);
@@ -1050,6 +1128,7 @@ function dashboard(state) {
   const totalBalance = [...balanceMap.values()].reduce((sum, value) => sum + value, 0);
   const rows = ledger.transactions.filter(row => row.date.startsWith(month)).sort(recent).slice(0, 4);
   return `${heading('ダッシュボード', dateLabel(today), period(state))}
+    ${dashPurchase(state)}
     <div class="kpi-grid">
       ${tile(isCurrent ? '総残高' : '月末の総残高', amount(totalBalance, state), 'wallet', 'balance', '全 ' + ledger.accounts.length + ' 口座の合計')}
       ${tile(isCurrent ? '今月の収入' : '収入', amount(totals.income, state), 'arrow-in', 'in', delta(totals.income, comparison.income, state))}
@@ -1162,6 +1241,44 @@ function budgets(state) {
     </section></div></div>`;
 }
 
+function purchase(state) {
+  const { ledger } = state;
+  const month = state.today.slice(0, 7);
+  const plan = ledger.purchasePlan;
+  const { monthly, stale, goals } = purchaseForecast(ledger, month);
+  const live = state.mode === 'live';
+  const editPlan = button(plan ? '購入予算を編集' : '購入予算を設定', 'edit-purchase-plan', plan ? 'edit' : 'plus');
+  const addGoal = button('目標を追加', 'new-purchase-goal', 'plus', goals.length >= APP.maxPurchaseGoals ? 'disabled' : '', 'primary');
+  return `${heading('購入計画', monthLabel(month) + '時点の購入予定を、入力した予算と資金から見積もります。',
+    live ? editPlan : button('自分の購入計画を作る', 'edit-purchase-plan', 'plus', '', 'primary'))}
+    <div class="purchase-grid">
+      <section class="panel" aria-labelledby="purchase-goals-title">
+        <div class="panel-head"><div><h2 id="purchase-goals-title">購入目標</h2><p>登録順に購入する場合の予定月</p></div>${live ? addGoal : ''}</div>
+        ${goals.length ? `<ol class="purchase-goals" role="list">${goals.map(goal => `<li class="purchase-goal">
+          <div class="purchase-goal-name"><h3>${e(goal.name)}</h3><span class="numeric">${amount(goal.amount, state)}</span></div>
+          <div class="purchase-goal-timing"><span>購入予定</span>
+            <strong>${state.mask ? '非表示' : purchaseTiming(goal, month)}</strong></div>
+          ${live ? iconButton(goal.name + 'を編集', 'edit-purchase-goal', 'edit', escValue('id', goal.id), 'clear') : ''}
+          </li>`).join('')}</ol>`
+          : empty('gift', '購入目標はまだありません', '旅行や家電など、買いたいものとその金額を登録してください。', '', true)}
+      </section>
+      <section class="panel" aria-labelledby="purchase-budget-title">
+        <div class="panel-head"><h2 id="purchase-budget-title">購入予算</h2></div>
+        ${plan ? `<div class="purchase-surplus">
+          <span>毎月、購入に回せる額</span>
+          <strong class="numeric">${amount(Math.max(0, monthly), state)}</strong>
+        </div>
+        <dl class="purchase-breakdown">${[
+          ['手取り見込み', plan.income], ['固定費', plan.fixed], ['生活費', plan.living], ['毎月確保する貯金', plan.saving],
+          [monthLabel(plan.baseMonth) + 'の購入資金', plan.available],
+        ].map(([label, value]) => `<div><dt>${e(label)}</dt><dd class="numeric">${amount(value, state)}</dd></div>`).join('')}</dl>
+        ${!state.mask && monthly < 0 ? notice('手取りに対して毎月 ' + amount(-monthly, state) + ' 不足しています。', 'warning') : ''}
+        ${stale ? notice('今月使える購入資金を入力し直すと、購入予定月を更新できます。', 'warning') : ''}`
+          : empty('wallet', '購入予算は未設定です', '毎月の手取り、支出、貯金と、今使える購入資金を入力してください。', '', true)}
+      </section>
+    </div>`;
+}
+
 function reports(state) {
   const { ledger, month } = state;
   const totals = monthTotals(ledger.transactions, month);
@@ -1244,7 +1361,7 @@ function settings(state) {
         ${showSample ? settingRow('flask', 'サンプル家計簿', 'サンプルデータで機能を確認', button(live ? '表示' : '自分の家計簿', live ? 'view-demo' : 'personal', '', '', 'compact')) : ''}
       </section>
       <section class="panel settings-panel"><div class="panel-head"><h2>データ管理</h2></div>
-        ${settingRow('download', '暗号化バックアップ', '取引・予算・設定をまとめて保存', button('ダウンロード', 'backup-export', '', live ? '' : 'disabled', 'compact'))}
+        ${settingRow('download', '暗号化バックアップ', '取引・予算・購入計画・設定をまとめて保存', button('ダウンロード', 'backup-export', '', live ? '' : 'disabled', 'compact'))}
         ${settingRow('upload', 'バックアップの復元', '暗号化ファイルとパスフレーズから復元', button('ファイルを選択', 'backup-import', '', '', 'compact'))}
         ${settingRow('file', '取引CSV', '記録の取り込み・平文CSVでの書き出し', `<div class="inline wrap">${button('取込', 'csv-import', '', '', 'compact')}${button('出力', 'csv-export-all', '', state.mask ? 'disabled' : '', 'compact')}</div>`)}
         ${live ? settingRow('trash', 'この端末の家計簿を削除', '保存済みの家計簿を消去', button('削除', 'erase-ledger', '', '', 'compact danger')) : ''}
@@ -1277,7 +1394,7 @@ function locked(state) {
 
 function renderMain(state) {
   const main = document.querySelector('#main');
-  const views = { dashboard, transactions, budgets, reports, accounts, recurring, settings };
+  const views = { dashboard, purchase, transactions, budgets, reports, accounts, recurring, settings };
   if (state.mode === 'loading') main.innerHTML = '<section class="panel unlock" role="status">家計簿を読み込んでいます…</section>';
   else if (state.mode === 'locked') main.innerHTML = locked(state);
   else main.innerHTML = (state.bootIssue ? notice(state.bootIssue, 'warning') : '') + views[state.view](state);
@@ -1436,12 +1553,35 @@ function budgetDialog(state, modal) {
     actions(submit('保存する', 'primary', 'check'))), monthLabel(state.month));
 }
 
+function purchasePlanDialog(state, month) {
+  const plan = state.ledger.purchasePlan;
+  return wrapper(plan ? '購入予算を編集' : '購入予算を設定', form('purchase-plan',
+    '<div class="form-row">'
+    + label('毎月の手取り見込み', moneyInput(plan?.income ?? '', 'income'))
+    + label('毎月の固定費', moneyInput(plan?.fixed ?? 0, 'fixed'), '家賃、通信費など')
+    + label('毎月の生活費', moneyInput(plan?.living ?? 0, 'living'), '食費、日用品など')
+    + label('毎月確保する貯金', moneyInput(plan?.saving ?? 0, 'saving'), '購入用とは別に取り分ける金額')
+    + '</div>'
+    + label('今使える購入資金', moneyInput(plan?.baseMonth === month ? plan.available : plan ? '' : 0, 'available'),
+      '今月分も含め、すでに購入に回せる貯金や予算の合計です。毎月の購入予算は翌月から加算します。'),
+    actions(submit('保存する', 'primary', 'check'))), monthLabel(month) + 'の購入資金');
+}
+
+function purchaseGoalDialog(modal) {
+  const goal = modal.goal;
+  const remove = goal ? button('目標を削除', 'delete-purchase-goal', 'trash', '', 'ghost left-action danger-text') : '';
+  return wrapper(goal ? '購入目標を編集' : '購入目標を追加', form('purchase-goal',
+    label('目標名', input('name', goal?.name ?? '', 'type="text" maxlength="48" placeholder="例　温泉旅行" required'))
+    + label('購入に必要な金額', moneyInput(goal?.amount ?? '')),
+    actions(submit('保存する', 'primary', 'check'), 'キャンセル', remove)));
+}
+
 function appearance(state) {
   const current = state.ledger.preferences;
   return wrapper('表示のカスタマイズ', form('appearance',
     label('家計簿の名前', input('title', state.ledger.title, 'type="text" maxlength="32" required'))
     + `<div class="form-row">${label('アクセント色', select('accent', Object.entries(ACCENTS).map(([key, value]) => [key, value.label]), current.accent))}
-    ${label('はじめに開く画面', select('startView', [['dashboard', 'ダッシュボード'], ['transactions', '取引一覧']], current.startView))}</div>`,
+    ${label('はじめに開く画面', select('startView', [['dashboard', 'ダッシュボード'], ['purchase', '購入計画'], ['transactions', '取引一覧']], current.startView))}</div>`,
     actions(submit('保存する', 'primary', 'check'))));
 }
 
@@ -1479,6 +1619,8 @@ function dialogHTML(state, modal) {
     case 'account':
     case 'category': return nameDialog(state, modal);
     case 'budget': return budgetDialog(state, modal);
+    case 'purchase-plan': return purchasePlanDialog(state, modal.month);
+    case 'purchase-goal': return purchaseGoalDialog(modal);
     case 'appearance': return appearance(state);
     case 'setup': return passSetup(modal);
     case 'demo-info': return wrapper('サンプル家計簿', `<div class="stack-sm">
@@ -1499,7 +1641,7 @@ function dialogHTML(state, modal) {
       + '<p class="form-hint">変更前に作ったバックアップは、その作成時のパスフレーズで開けます。</p>',
       actions(submit('変更する', 'primary', 'key'))));
     case 'erase': return wrapper('端末の家計簿を削除', form('erase',
-      notice('取引、口座、予算、設定をこのブラウザーから削除します。復元には暗号化バックアップが必要です。', 'warning')
+      notice('取引、口座、予算、購入計画、設定をこのブラウザーから削除します。復元には暗号化バックアップが必要です。', 'warning')
       + passInput('現在のパスフレーズ', 'current')
       + '<label class="check-label"><input type="checkbox" name="eraseConfirm" required><span>この端末の家計簿を削除します</span></label>',
       actions(submit('家計簿を削除', 'danger', 'trash'))));
@@ -1513,7 +1655,8 @@ function dialogHTML(state, modal) {
       + `<table class="keys"><tbody><tr><th scope="row">家計簿</th><td>${e(modal.restored.ledger.title)}</td></tr>
       <tr><th scope="row">取引</th><td>${modal.restored.ledger.transactions.length} 件</td></tr>
       <tr><th scope="row">口座</th><td>${modal.restored.ledger.accounts.length} 件</td></tr>
-      <tr><th scope="row">予算</th><td>${modal.restored.ledger.budgets.length} 件</td></tr></tbody></table>`
+      <tr><th scope="row">予算</th><td>${modal.restored.ledger.budgets.length} 件</td></tr>
+      <tr><th scope="row">購入目標</th><td>${modal.restored.ledger.purchaseGoals.length} 件</td></tr></tbody></table>`
       + (state.mode === 'live' ? '<label class="check-label"><input type="checkbox" name="restoreConfirm" required><span>この端末の家計簿を置き換えます</span></label>' : ''),
       actions(submit('復元する', state.mode === 'live' ? 'danger' : 'primary', 'upload'))));
     case 'csv-file': return wrapper('取引をCSVから取り込む', form('csv-file',
@@ -1793,7 +1936,7 @@ function showFile(name, content, mime) {
 async function downloadBackup() {
   if (state.mode !== 'live' || !material) return;
   const payload = await sealLedger(state.ledger, material, 'backup');
-  showFile('くらしノート-' + state.today + '.json', JSON.stringify(payload), 'application/json');
+  showFile(APP.name + '-' + state.today + '.json', JSON.stringify(payload), 'application/json');
   notify('暗号化バックアップを書き出しました。');
 }
 
@@ -1898,6 +2041,43 @@ async function submitBudget(data) {
   done('予算を保存しました。');
 }
 
+async function submitPurchasePlan(data, month) {
+  if (month !== todayISO().slice(0, 7)) {
+    throw new Error('月が変わりました。購入予算の編集画面を開き直し、今使える購入資金を入力してください。');
+  }
+  function readAmount(field, label) {
+    const value = inputAmount(extractText(data, field), true);
+    if (value === null || value < 0) throw new Error(label + 'は0〜999,999,999円の整数で入力してください。');
+    return value;
+  }
+  const purchasePlan = {
+    baseMonth: month,
+    income: readAmount('income', '手取り見込み'),
+    fixed: readAmount('fixed', '固定費'),
+    living: readAmount('living', '生活費'),
+    saving: readAmount('saving', '毎月確保する貯金'),
+    available: readAmount('available', '今使える購入資金'),
+  };
+  await commit(ledger => { ledger.purchasePlan = purchasePlan; });
+  done('購入予算を保存しました。');
+}
+
+async function submitPurchaseGoal(data, editing) {
+  const name = requiredText(data, 'name', '目標名');
+  const amount = inputAmount(extractText(data, 'amount'));
+  if (amount === null) throw new Error('購入に必要な金額は1〜999,999,999円の整数で入力してください。');
+  const goal = { id: editing?.id ?? newId(), name, amount };
+  await commit(ledger => {
+    if (editing) {
+      ledger.purchaseGoals = ledger.purchaseGoals.map(item => item.id === goal.id ? goal : item);
+    } else {
+      if (ledger.purchaseGoals.length >= APP.maxPurchaseGoals) throw new Error('購入目標は' + APP.maxPurchaseGoals + '件まで登録できます。');
+      ledger.purchaseGoals.push(goal);
+    }
+  });
+  done('購入目標を保存しました。');
+}
+
 async function readUpload(file, csv = false) {
   if (!(file instanceof File) || !file.size) throw new Error('ファイルを選択してください。');
   if (file.size > APP.maxFileBytes) throw new Error('16 MB 以下のファイルを選択してください。');
@@ -1937,6 +2117,10 @@ async function submitConfirm(item) {
       case 'delete-budget':
         ledger.budgets = ledger.budgets.filter(row => row.month !== state.month || row.category !== key);
         message = '予算を削除しました。';
+        break;
+      case 'delete-purchase-goal':
+        ledger.purchaseGoals = ledger.purchaseGoals.filter(row => row.id !== key);
+        message = '購入目標を削除しました。';
         break;
       case 'archive-account':
       case 'archive-category': {
@@ -2011,6 +2195,8 @@ async function submitForm(type, data, activeModal) {
     case 'account':
     case 'category': await submitName(data, activeModal); return;
     case 'budget': await submitBudget(data); return;
+    case 'purchase-plan': await submitPurchasePlan(data, activeModal.month); return;
+    case 'purchase-goal': await submitPurchaseGoal(data, activeModal.goal); return;
     case 'month': {
       const value = extractText(data, 'month');
       if (!validMonth(value)) throw new Error('表示する年月を確認してください。');
@@ -2245,6 +2431,24 @@ async function handleAction(element) {
         else notify('追加できる前月の予算はありません。', true);
       });
       return;
+    case 'edit-purchase-plan':
+    case 'new-purchase-goal':
+    case 'edit-purchase-goal':
+      if (state.mask) { notify('金額を表示してから購入計画を編集してください。', true); return; }
+      requirePersonal(() => {
+        if (action === 'edit-purchase-plan') {
+          present({ kind: 'purchase-plan', month: todayISO().slice(0, 7) });
+        } else {
+          const goal = state.ledger.purchaseGoals.find(row => row.id === id);
+          if (goal || action === 'new-purchase-goal') present({ kind: 'purchase-goal', goal });
+        }
+      });
+      return;
+    case 'delete-purchase-goal':
+      if (modal?.kind === 'purchase-goal' && modal.goal) {
+        confirm('購入目標を削除', '「' + modal.goal.name + '」を削除し、以降の購入予定月を再計算します。', '削除する', action, modal.goal.id, true);
+      }
+      return;
     case 'new-rule': requirePersonal(() => openRule()); return;
     case 'edit-rule': {
       const row = ruleById(id);
@@ -2304,12 +2508,12 @@ async function handleAction(element) {
       return;
     case 'csv-import': requirePersonal(() => present({ kind: 'csv-file' })); return;
     case 'csv-file': present({ kind: 'csv-file' }); return;
-    case 'csv-template': showFile('くらしノート-取引テンプレート.csv', csvTemplate(), 'text/csv;charset=utf-8'); return;
+    case 'csv-template': showFile(APP.name + '-取引テンプレート.csv', csvTemplate(), 'text/csv;charset=utf-8'); return;
     case 'csv-export-list':
     case 'csv-export-all': {
       if (state.mask) return;
       const records = action === 'csv-export-list' ? filteredTransactions(state) : state.ledger.transactions;
-      showFile('くらしノート-' + (action === 'csv-export-list' && state.filters.scope === 'month' ? state.month : state.today) + '.csv', exportCsv(records, maps(state.ledger)), 'text/csv;charset=utf-8');
+      showFile(APP.name + '-' + (action === 'csv-export-list' && state.filters.scope === 'month' ? state.month : state.today) + '.csv', exportCsv(records, maps(state.ledger)), 'text/csv;charset=utf-8');
       notify('CSVを書き出しました。');
       return;
     }
@@ -2361,5 +2565,5 @@ render();
 })().catch(error => {
   console.error(error);
   const main = document.getElementById("main");
-  main.textContent = "くらしノートを起動できませんでした。最新版のブラウザーで開き直してください。詳細: " + error.message;
+  main.textContent = "つかうぶんを起動できませんでした。最新版のブラウザーで開き直してください。";
 });
