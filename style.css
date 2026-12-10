@@ -386,6 +386,62 @@ input::file-selector-button { padding: 6px 10px; border: 1px solid var(--line-st
 .purchase-goal-timing strong { color: var(--accent-dark); }
 .purchase-goal-name span, .purchase-goal-timing span { color: var(--muted); font-size: .79rem; }
 .purchase-goal-name .numeric { white-space: normal; }
+
+.simulation-panel {
+  grid-column: 1 / -1; display: grid; gap: 12px;
+  border-color: var(--line-strong); background: var(--accent-soft);
+}
+.simulation-panel + .purchase-grid { margin-top: 16px; }
+.simulation-bar {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px;
+}
+.simulation-bar > div { min-width: 0; }
+.simulation-bar h2 { font-size: 1.06rem; color: var(--accent-dark); line-height: 1.4; }
+.simulation-bar p { margin-top: 3px; color: var(--muted); font-size: .83rem; overflow-wrap: anywhere; }
+.simulation-actions, .simulation-goal-actions {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0;
+}
+.simulation-actions .btn { white-space: normal; }
+.simulation-adjustment-list { padding-top: 6px; border-top: 1px solid var(--line-strong); }
+.simulation-adjustment-list summary {
+  width: fit-content; max-width: 100%; padding: 5px 2px;
+  color: var(--accent-dark); font-size: .81rem; font-weight: 750; line-height: 1.5; cursor: pointer;
+}
+.simulation-adjustment-list summary:hover { text-decoration: underline; }
+.simulation-adjustments {
+  list-style: none; display: grid; gap: 6px; margin: 6px 0 0; padding: 0; min-width: 0;
+}
+.simulation-adjustment {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 6px 12px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper);
+}
+.simulation-adjustment-copy { flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; }
+.simulation-adjustment-copy strong { display: block; font-size: .9rem; }
+.simulation-adjustment-copy small { display: block; margin-top: 2px; font-size: .77rem; color: var(--muted); }
+.simulation-adjustment-copy .numeric { white-space: normal; }
+.simulation-adjustment .icon-btn:hover { background: var(--accent-soft); }
+.purchase-goal.in-simulation {
+  grid-template-columns: minmax(0, 1fr) auto; gap: 8px 12px;
+}
+.simulation-goal-actions { justify-content: flex-end; }
+.icon-btn.simulation-move { min-height: 41px; width: 41px; border-color: var(--line-strong); }
+.icon-btn.simulation-move:disabled { opacity: .4; }
+.simulation-comparison {
+  grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px; align-items: start; margin: 0; padding: 8px 10px;
+  background: var(--soft); border-radius: 9px; text-align: left; overflow-wrap: anywhere;
+}
+.simulation-comparison dd { margin: 2px 0 0; color: var(--accent-dark); font-size: .9rem; font-weight: 800; }
+.simulation-comparison dt { color: var(--muted); font-size: .76rem; }
+.simulation-comparison > div + div { padding-inline-start: 10px; border-inline-start: 1px solid var(--line-strong); }
+.simulation-change {
+  grid-column: 1 / -1; justify-self: start; display: inline-flex; align-items: center; gap: 3px;
+  max-width: 100%; padding: 2px 7px; border-radius: 7px;
+  background: var(--paper); color: var(--muted); font-size: .74rem; font-weight: 750; line-height: 1.45;
+}
+.simulation-change.earlier { background: var(--accent-soft); color: var(--accent-dark); }
+.simulation-change.later { background: var(--warn-bg); color: #705528; }
+
 .report-totals .panel { display: grid; gap: 5px; }
 .report-totals .numeric { font-size: 1.55rem; font-weight: 800; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
 .report-chart .chart-axis, .report-chart .chart-grid-lines, .report-chart .bar-area { height: 223px; }
@@ -529,6 +585,16 @@ input::file-selector-button { padding: 6px 10px; border: 1px solid var(--line-st
   .purchase-banner { grid-template-columns: auto minmax(0, 1fr); margin-bottom: 12px; }
   .purchase-banner .btn { grid-column: 2; justify-self: start; }
   .purchase-goal { gap: 7px; }
+  .simulation-panel { gap: 7px; padding: 10px 12px; }
+  .simulation-bar { gap: 6px 12px; }
+  .simulation-panel + .purchase-grid { margin-top: 12px; }
+  .simulation-panel + .purchase-grid .panel-head { margin-bottom: 6px; }
+  .simulation-actions .btn, .simulation-adjustment .icon-btn { min-height: 44px; }
+  .simulation-adjustment .icon-btn, .icon-btn.simulation-move { width: 44px; min-height: 44px; }
+  .simulation-adjustment-copy { flex-basis: 8rem; }
+  .simulation-adjustment-list summary { padding-block: 9px; }
+  .purchase-goal.in-simulation { gap: 5px 8px; padding-block: 9px; }
+  .simulation-comparison { padding: 6px 8px; }
   .chart-panel { min-height: auto; }
   .chart-axis, .chart-grid-lines, .bar-area { height: 151px; }
   .chart-axis { width: 31px; font-size: .65rem; }
