@@ -8,7 +8,7 @@ const APP = Object.freeze({
   timeZone: 'Asia/Tokyo',
   currency: 'JPY',
   storageName: 'kurashi-note-ledger-v1',
-  schema: 3,
+  schema: 4,
   firstYear: 1900,
   lastYear: 2099,
   maxAmount: 999_999_999,
@@ -69,8 +69,12 @@ const FREQUENCIES = { monthly: '毎月', weekly: '毎週', yearly: '毎年' };
 const CATEGORY_ICONS = ['tag', 'utensils', 'house', 'bolt', 'basket', 'sparkles', 'train', 'heart', 'briefcase', 'graduation', 'coffee', 'gift', 'phone', 'leaf', 'pet', 'coins'];
 
 const NAVIGATION = [
-  { id: 'dashboard', name: 'ダッシュボード', icon: 'dashboard' },
-  { id: 'purchase', name: '購入計画', icon: 'gift' },
+  { id: 'dashboard', name: 'ホーム', icon: 'dashboard' },
+  { id: 'shifts', name: 'バイト', icon: 'calendar' },
+  { id: 'spending', name: '支出', icon: 'wallet' },
+  { id: 'cards', name: 'カード', icon: 'card' },
+  { id: 'purchase', name: '欲しいもの', icon: 'gift' },
+  { id: 'ledger', name: '家計簿', icon: 'list' },
   { id: 'transactions', name: '取引一覧', icon: 'list' },
   { id: 'budgets', name: '予算管理', icon: 'target' },
   { id: 'reports', name: 'レポート', icon: 'chart' },
@@ -210,6 +214,104 @@ function parseTags(input) {
   return [...new Set(input.split(/[,、，]/u).map(tag => tag.trim()).filter(Boolean))];
 }
 
+const timeMinutes = time => Number(time.slice(0, 2)) * 60 + Number(time.slice(3));
+const goodTime = time => typeof time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(time);
+const integerBetween = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+
+function newStudentPlan() {
+  return {
+    job: null, shifts: [], bills: [],
+    quick: [
+      { id: 'quick-drink', name: '飲み物', amount: 150 },
+      { id: 'quick-lunch', name: '昼ごはん', amount: 500 },
+      { id: 'quick-travel', name: '交通費', amount: 300 },
+    ],
+  };
+}
+
+function shiftHours(shift) {
+  const start = timeMinutes(shift.start);
+  const endTime = timeMinutes(shift.end);
+  const end = endTime < start ? endTime + 1440 : endTime;
+  let breakStart = shift.breakStart ? timeMinutes(shift.breakStart) : start;
+  if (breakStart < start) breakStart += 1440;
+  return { start, end, breakStart, breakEnd: breakStart + shift.breakMinutes };
+}
+
+function validShift(shift) {
+  if (!validDate(shift.date) || !goodTime(shift.start) || !goodTime(shift.end) || shift.start === shift.end
+    || !integerBetween(shift.breakMinutes, 0, 1438) || (shift.breakMinutes > 0 && !goodTime(shift.breakStart))) return false;
+  const { start, end, breakStart, breakEnd } = shiftHours(shift);
+  return breakStart >= start && breakEnd <= end && end - start > shift.breakMinutes;
+}
+
+function shiftPay(shift, job) {
+  const { start, end, breakStart, breakEnd } = shiftHours(shift);
+  const nightOverlap = (a, b) => [[0, 300], [1320, 1740], [2760, 2880]]
+    .reduce((minutes, [left, right]) => minutes + Math.max(0, Math.min(b, right) - Math.max(a, left)), 0);
+  const minutes = end - start - shift.breakMinutes;
+  const night = nightOverlap(start, end) - nightOverlap(breakStart, breakEnd);
+  const rate = job.nightRate ?? job.rate * 1.25;
+  return { minutes, night, amount: Math.round(((minutes - night) * job.rate + night * rate) / 60) };
+}
+
+function payrollDate(date, job) {
+  const workMonth = date.slice(0, 7);
+  const cutoff = Math.min(job.cutoff, Number(monthEnd(workMonth).slice(8)));
+  const cycle = Number(date.slice(8)) > cutoff ? shiftMonth(workMonth, 1) : workMonth;
+  const closeDay = Math.min(job.cutoff, Number(monthEnd(cycle).slice(8)));
+  const payDay = Math.min(job.payDay, Number(monthEnd(cycle).slice(8)));
+  const payMonth = job.nextMonth || payDay < closeDay ? shiftMonth(cycle, 1) : cycle;
+  return payMonth + '-' + String(Math.min(job.payDay, Number(monthEnd(payMonth).slice(8)))).padStart(2, '0');
+}
+
+function paydays(student) {
+  if (!student.job) return [];
+  const work = new Map();
+  for (const shift of student.shifts) {
+    const date = payrollDate(shift.date, student.job);
+    const row = work.get(date) ?? { date, amount: 0, minutes: 0, count: 0 };
+    const pay = shiftPay(shift, student.job);
+    row.amount += pay.amount;
+    row.minutes += pay.minutes;
+    row.count++;
+    work.set(date, row);
+  }
+  return [...work.values()].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function validateStudent(raw, invalid) {
+  if (!isRecord(raw)) invalid('バイトや支払いのデータを読み込めません。');
+  const job = raw.job;
+  if (job !== null && (!isRecord(job) || !goodText(job.name, 36, true) || !integerBetween(job.rate, 1, 99999)
+    || (job.nightRate !== null && !integerBetween(job.nightRate, 1, 99999)) || !integerBetween(job.cutoff, 1, 31)
+    || !integerBetween(job.payDay, 1, 31) || typeof job.nextMonth !== 'boolean')) invalid('バイトの設定を確認してください。');
+  function readRows(rows, max, check, fields, message) {
+    if (!list(rows, max)) invalid(message);
+    const ids = new Set();
+    return rows.map(row => {
+      if (!isRecord(row) || !goodId(row.id) || ids.has(row.id) || !check(row)) invalid(message);
+      ids.add(row.id);
+      return { id: row.id, ...Object.fromEntries(fields.map(field => [field, row[field]])) };
+    });
+  }
+  const shifts = readRows(raw.shifts, 5000, row => typeof row.breakStart === 'string'
+    && (row.breakMinutes > 0 || row.breakStart === '') && validShift(row),
+  ['date', 'start', 'end', 'breakStart', 'breakMinutes'], 'シフトの日付・時間・休憩を確認してください。');
+  if (!job && shifts.length) invalid('先にバイトの時給と給料日を設定してください。');
+  const blocks = shifts.map(row => {
+    const day = isoTime(row.date) / 60000;
+    const { start, end } = shiftHours(row);
+    return { start: day + start, end: day + end };
+  }).sort((a, b) => a.start - b.start);
+  if (blocks.some((row, index) => index > 0 && blocks[index - 1].end > row.start)) invalid('重なっているシフトがあります。');
+  const bills = readRows(raw.bills, 3000, row => goodText(row.name, 36, true) && validDate(row.date)
+    && goodAmount(row.amount) && typeof row.paid === 'boolean', ['name', 'date', 'amount', 'paid'], 'カードの支払い内容を確認してください。');
+  const quick = readRows(raw.quick, 6, row => goodText(row.name, 24, true) && goodAmount(row.amount),
+    ['name', 'amount'], 'クイック追加の名前と金額を確認してください。');
+  return { job: job && { name: job.name, rate: job.rate, nightRate: job.nightRate, cutoff: job.cutoff, payDay: job.payDay, nextMonth: job.nextMonth }, shifts, bills, quick };
+}
+
 function newLedger() {
   return {
     version: APP.schema,
@@ -222,16 +324,17 @@ function newLedger() {
     purchasePlan: null,
     purchaseGoals: [],
     purchaseAdjustments: [],
+    student: newStudentPlan(),
     rules: [],
     skipped: [],
   };
 }
 
 function validateLedger(raw) {
-  if (!isRecord(raw) || ![1, 2, APP.schema].includes(raw.version)) throw new Error('対応していない家計簿データの形式です。');
+  if (!isRecord(raw) || ![1, 2, 3, APP.schema].includes(raw.version)) throw new Error('対応していない家計簿データの形式です。');
   const invalid = message => { throw new Error(message); };
   if (!goodText(raw.title, 32, true) || !isRecord(raw.preferences) || !own(ACCENTS, raw.preferences.accent)
-    || !['dashboard', 'transactions', 'purchase'].includes(raw.preferences.startView)) {
+    || !['dashboard', 'transactions', 'purchase', 'shifts', 'spending', 'cards', 'ledger'].includes(raw.preferences.startView)) {
     invalid('家計簿の設定を読み込めません。');
   }
   if (!list(raw.categories, 250) || !list(raw.accounts, 100) || !list(raw.transactions, APP.maxTransactions)
@@ -301,7 +404,9 @@ function validateLedger(raw) {
       if (!isRecord(plan) || !validMonth(plan.baseMonth) || !PLAN_AMOUNTS.every(key => goodAmount(plan[key], 0))) {
         invalid('購入予算の形式に問題があります。');
       }
-      purchasePlan = { baseMonth: plan.baseMonth, ...Object.fromEntries(PLAN_AMOUNTS.map(key => [key, plan[key]])) };
+      if (raw.version === APP.schema && typeof plan.linkStudent !== 'boolean') invalid('購入予算の設定を確認してください。');
+      purchasePlan = { baseMonth: plan.baseMonth, ...Object.fromEntries(PLAN_AMOUNTS.map(key => [key, plan[key]])),
+        linkStudent: raw.version === APP.schema && plan.linkStudent };
     }
     if (!list(raw.purchaseGoals, APP.maxPurchaseGoals)) invalid('購入目標の件数または形式に問題があります。');
     const goalIds = new Set();
@@ -314,7 +419,7 @@ function validateLedger(raw) {
     });
   }
   const adjustmentIds = new Set();
-  const savedAdjustments = raw.version === APP.schema ? raw.purchaseAdjustments : [];
+  const savedAdjustments = raw.version >= 3 ? raw.purchaseAdjustments : [];
   if (!list(savedAdjustments, APP.maxPurchaseAdjustments)) invalid('仮収支の件数または形式に問題があります。');
   const purchaseAdjustments = savedAdjustments.map(row => {
     if (!isRecord(row) || !goodId(row.id) || adjustmentIds.has(row.id) || !goodText(row.name, 48, true)
@@ -340,7 +445,8 @@ function validateLedger(raw) {
   return {
     version: APP.schema, title: raw.title,
     preferences: { accent: raw.preferences.accent, startView: raw.preferences.startView },
-    categories, accounts, transactions, budgets, purchasePlan, purchaseGoals, purchaseAdjustments, rules, skipped: [...skipped],
+    categories, accounts, transactions, budgets, purchasePlan, purchaseGoals, purchaseAdjustments,
+    student: raw.version === APP.schema ? validateStudent(raw.student, invalid) : newStudentPlan(), rules, skipped: [...skipped],
   };
 }
 
@@ -392,7 +498,7 @@ function budgetStatus(ledger, month, totals) {
   return { amount, used: totals.expense, explicit: explicit?.amount ?? null, categories };
 }
 
-function purchaseForecast(ledger, month, adjustments = []) {
+function purchaseForecast(ledger, month, adjustments = [], today = month + '-01') {
   const plan = ledger.purchasePlan;
   const monthly = plan ? plan.income - plan.fixed - plan.living - plan.saving : 0;
   const stale = Boolean(plan && plan.baseMonth !== month);
@@ -405,17 +511,28 @@ function purchaseForecast(ledger, month, adjustments = []) {
   const startMonth = monthIndex(month);
   const deposits = new Map();
   let lastAdjustmentMonth = startMonth;
-  for (const row of adjustments) {
-    if (!isRecord(row) || !validMonth(row.month) || row.month < month || !goodAmount(row.amount)
-      || (row.kind !== 'income' && row.kind !== 'expense')) continue;
-    const index = monthIndex(row.month);
-    const change = row.kind === 'income' ? row.amount : -row.amount;
+  function addFlow(value, change) {
+    const index = monthIndex(value);
     deposits.set(index, (deposits.get(index) ?? 0) + change);
     lastAdjustmentMonth = Math.max(lastAdjustmentMonth, index);
   }
+  for (const row of adjustments) {
+    if (!isRecord(row) || !validMonth(row.month) || row.month < month || !goodAmount(row.amount)
+      || (row.kind !== 'income' && row.kind !== 'expense')) continue;
+    addFlow(row.month, row.kind === 'income' ? row.amount : -row.amount);
+  }
+  if (plan.linkStudent) {
+    for (const pay of paydays(ledger.student)) {
+      const payMonth = pay.date.slice(0, 7);
+      if (pay.date > today && payMonth >= month && validMonth(payMonth)) addFlow(payMonth, pay.amount);
+    }
+    for (const bill of ledger.student.bills) {
+      if (!bill.paid) addFlow(bill.date.startsWith(month) || bill.date < today ? month : bill.date.slice(0, 7), -bill.amount);
+    }
+  }
 
   const finalMonth = monthly > 0 ? (APP.lastYear + 1) * 12 - 1 : lastAdjustmentMonth;
-  const monthlyDeposit = Math.max(0, monthly);
+  const monthlyDeposit = plan.linkStudent ? monthly : Math.max(0, monthly);
   let available = plan.available;
   let nextGoal = 0;
   for (let index = startMonth; index <= finalMonth && nextGoal < goals.length; index++) {
@@ -472,7 +589,7 @@ function transactionFromSchedule(item, id) {
   return { id, kind, amount, title, note, account, to, category, tags, date: item.date, scheduledKey: item.key };
 }
 
-return { todayISO, validDate, validMonth, shiftMonth, monthEnd, recentMonths, inputAmount, parseTags, newLedger, validateLedger, maps, monthTotals, balances, budgetStatus, purchaseForecast, dueDates, scheduledRows, transactionFromSchedule };
+return { todayISO, validDate, validMonth, shiftMonth, monthEnd, recentMonths, inputAmount, parseTags, newLedger, validateLedger, maps, monthTotals, balances, budgetStatus, purchaseForecast, dueDates, scheduledRows, transactionFromSchedule, shiftHours, validShift, shiftPay, payrollDate, paydays };
 })();
 modules.sample = (() => {
 const { newLedger, shiftMonth, monthEnd } = modules.ledger;
@@ -488,7 +605,7 @@ function sampleLedger(today) {
     fun: 'expense', transport: 'expense', health: 'expense', other: 'expense', salary: 'income', side: 'income' };
   if (!bank || !cash || !card || !Object.entries(expected).every(([id, type]) =>
     data.categories.some(row => row.id === id && row.type === type))) return data;
-  cash.opening = 50_000;
+  cash.opening = 15_000;
   let counter = 0;
   function add(month, date, kind, category, title, amount, account = 'card', to = '') {
     const max = month === current ? day : Number(monthEnd(month).slice(8));
@@ -499,56 +616,56 @@ function sampleLedger(today) {
     });
   }
   const past = [
-    [322_400, 251_800], [349_000, 224_600], [337_800, 266_300], [362_000, 237_500], [365_000, 261_200],
+    [59_400, 43_800], [62_000, 40_600], [77_800, 54_300], [68_000, 50_500], [75_000, 57_200],
   ];
   for (const [index, [income, expense]] of past.entries()) {
     const month = shiftMonth(current, index - past.length);
-    add(month, 20, 'income', 'salary', '給与振込', income, 'bank');
-    add(month, 1, 'expense', 'housing', '家賃', 84_000, 'bank');
-    add(month, 12, 'expense', 'food', '食料品・外食', 50_000 + index * 1_120);
-    add(month, 15, 'expense', 'utility', '光熱費・通信費', 28_600, 'bank');
-    add(month, 22, 'expense', 'daily', '生活用品', 26_000);
-    add(month, 27, 'expense', 'fun', '趣味・レジャー', expense - 188_600 - index * 1_120);
-    add(month, 28, 'transfer', '', 'カード引き落とし', 100_000, 'bank', 'card');
+    add(month, 15, 'income', 'salary', 'バイト代', income, 'bank');
+    add(month, 1, 'expense', 'housing', '家に入れる生活費', 18_000, 'bank');
+    add(month, 12, 'expense', 'food', '学食・外食', 12_000 + index * 400);
+    add(month, 15, 'expense', 'utility', 'スマホ代', 3_600, 'bank');
+    add(month, 22, 'expense', 'daily', '生活用品', 3_000);
+    add(month, 27, 'expense', 'fun', '趣味・交際費', expense - 36_600 - index * 400);
+    add(month, 28, 'transfer', '', 'カード引き落とし', 13_000, 'bank', 'card');
   }
-  add(current, 1, 'expense', 'housing', '家賃', 84_000, 'bank');
-  add(current, 3, 'expense', 'food', '週末の食料品', 18_340);
-  add(current, 4, 'expense', 'transport', '定期券・電車代', 13_710, 'cash');
-  add(current, 6, 'expense', 'health', 'クリニック', 12_000, 'cash');
-  add(current, 7, 'expense', 'daily', 'ドラッグストア', 8_760);
-  add(current, 8, 'expense', 'other', '手数料・雑費', 5_300, 'bank');
-  add(current, 9, 'expense', 'utility', '電気・ガス・通信費', 28_600, 'bank');
-  add(current, 11, 'expense', 'food', '食料品まとめ買い', 21_940);
-  add(current, 12, 'expense', 'fun', '映画・外食', 17_380);
-  add(current, 13, 'expense', 'daily', '生活用品の補充', 10_540);
-  add(current, 14, 'expense', 'food', 'ランチとカフェ', 5_300, 'cash');
-  add(current, 15, 'income', 'side', 'デザインの副収入', 29_000, 'bank');
-  add(current, Math.max(1, day - 9), 'transfer', '', 'カード引き落とし', 180_000, 'bank', 'card');
+  add(current, 1, 'expense', 'housing', '家に入れる生活費', 18_000, 'bank');
+  add(current, 3, 'expense', 'food', '学食まとめ', 2_340, 'cash');
+  add(current, 4, 'expense', 'transport', '通学定期', 5_710);
+  add(current, 7, 'expense', 'daily', 'ドラッグストア', 1_760);
+  add(current, 9, 'expense', 'utility', 'スマホ代', 3_600, 'bank');
+  add(current, 12, 'expense', 'fun', 'サークルの食事会', 3_380);
+  add(current, 15, 'income', 'salary', 'バイト代', 64_000, 'bank');
   add(current, Math.max(1, day - 6), 'expense', 'transport', '交通系ICチャージ', 1_500, 'cash');
-  add(current, Math.max(1, day - 4), 'expense', 'fun', '書籍・雑誌', 3_820);
-  add(current, Math.max(1, day - 3), 'income', 'salary', '給与振込', 356_000, 'bank');
-  add(current, Math.max(1, day - 2), 'expense', 'daily', '無印良品', 4_380);
-  add(current, Math.max(1, day - 1), 'expense', 'food', 'スーパーマーケット', 7_280);
+  add(current, Math.max(1, day - 4), 'expense', 'fun', '授業の参考書', 2_820);
+  add(current, Math.max(1, day - 1), 'expense', 'food', '昼ごはん', 780, 'cash');
 
   // Set the starting balance so the illustrative final balance is consistent with every movement.
   const net = data.transactions.reduce((sum, row) => sum + (row.kind === 'income' ? row.amount : row.kind === 'expense' ? -row.amount : 0), 0);
-  bank.opening = 1_284_560 - data.accounts.filter(row => row.id !== bank.id).reduce((sum, row) => sum + row.opening, 0) - net;
-  const budgetAmounts = { food: 65_000, housing: 90_000, utility: 35_000, daily: 30_000, fun: 28_000, transport: 20_000, health: 20_000, other: 12_000 };
+  bank.opening = 150_000 - data.accounts.filter(row => row.id !== bank.id).reduce((sum, row) => sum + row.opening, 0) - net;
+  const budgetAmounts = { food: 15_000, housing: 18_000, utility: 4_000, daily: 4_000, fun: 10_000, transport: 8_000, health: 3_000, other: 5_000 };
   data.budgets = [shiftMonth(current, -1), current].flatMap(month =>
     Object.entries(budgetAmounts).map(([category, amount]) => ({ month, category, amount })));
-  data.purchasePlan = {
-    baseMonth: current, income: 300_000, fixed: 140_000, living: 100_000, saving: 30_000, available: 20_000,
-  };
+  data.purchasePlan = { baseMonth: current, income: 80_000, fixed: 26_000, living: 29_000, saving: 8_000, available: 18_000, linkStudent: false };
   data.purchaseGoals = [
     { id: 'sample-goal-trip', name: '温泉旅行', amount: 50_000 },
-    { id: 'sample-goal-chair', name: 'デスクチェア', amount: 38_000 },
+    { id: 'sample-goal-headphones', name: 'ワイヤレスイヤホン', amount: 18_000 },
   ];
   data.rules = [
-    { id: 'sample-rule-rent', kind: 'expense', amount: 84_000, title: '家賃', note: '', account: 'bank', to: '', category: 'housing', tags: [], start: shiftMonth(current, -5) + '-01', end: '', frequency: 'monthly', paused: false },
-    { id: 'sample-rule-salary', kind: 'income', amount: 356_000, title: '給与振込', note: '', account: 'bank', to: '', category: 'salary', tags: [], start: shiftMonth(current, -5) + '-25', end: '', frequency: 'monthly', paused: false },
+    { id: 'sample-rule-rent', kind: 'expense', amount: 18_000, title: '家に入れる生活費', note: '', account: 'bank', to: '', category: 'housing', tags: [], start: shiftMonth(current, -5) + '-01', end: '', frequency: 'monthly', paused: false },
   ];
   const rent = data.transactions.find(row => row.date.startsWith(current) && row.category === 'housing');
   rent.scheduledKey = 'sample-rule-rent/' + current + '-01';
+  const dateAfter = days => new Date(Date.parse(today + 'T00:00:00Z') + days * 86_400_000).toISOString().slice(0, 10);
+  data.student.job = { name: '駅前カフェ', rate: 1200, nightRate: null, cutoff: 31, payDay: 15, nextMonth: true };
+  data.student.shifts = [-6, -4, -2, 1, 3, 5, 8].map((offset, index) => ({
+    id: 'sample-shift-' + index, date: dateAfter(offset), start: index % 3 === 0 ? '18:00' : '17:00',
+    end: index % 3 === 0 ? '23:30' : '21:00', breakStart: index % 3 === 0 ? '20:30' : '',
+    breakMinutes: index % 3 === 0 ? 30 : 0,
+  }));
+  data.student.bills = [
+    { id: 'sample-bill-main', name: 'メインカード', date: dateAfter(9), amount: 12_480, paid: false },
+    { id: 'sample-bill-sub', name: 'サブカード', date: dateAfter(14), amount: 4_260, paid: false },
+  ];
   return data;
 }
 
@@ -772,44 +889,54 @@ async function deriveKey(passphrase, salt = null) {
   }
 }
 
-function aad(purpose, rev) {
-  return encoder.encode(FORMAT + '/1/' + purpose + '/' + rev);
+function aad(purpose, rev, version) {
+  return encoder.encode(FORMAT + '/' + version + '/' + purpose + '/' + rev);
+}
+
+async function makeDeviceKey() {
+  requireCrypto();
+  const key = await crypto.subtle.generateKey({ name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  return { key, device: true };
 }
 
 async function sealLedger(ledger, material, purpose = 'vault') {
+  if (material.device && purpose !== 'vault') throw new Error('バックアップ用のパスフレーズを設定してください。');
   const plaintext = encoder.encode(JSON.stringify(ledger));
   if (plaintext.length > MAX_PAYLOAD) throw new Error('保存サイズの上限に達しました。エクスポートで記録を保管してください。');
   const iv = random(12);
   const rev = crypto.randomUUID();
+  const version = material.device ? 2 : 1;
   try {
     const ciphertext = await crypto.subtle.encrypt(
-      { name: 'AES-GCM', iv, additionalData: aad(purpose, rev), tagLength: 128 },
+      { name: 'AES-GCM', iv, additionalData: aad(purpose, rev, version), tagLength: 128 },
       material.key, plaintext,
     );
-    return { format: FORMAT, version: 1, purpose, rev, salt: material.salt, iv: encodeBytes(iv), data: encodeBytes(new Uint8Array(ciphertext)) };
+    const credentials = material.device ? { key: material.key } : { salt: material.salt };
+    return { format: FORMAT, version, purpose, rev, ...credentials, iv: encodeBytes(iv), data: encodeBytes(new Uint8Array(ciphertext)) };
   } finally {
     plaintext.fill(0);
   }
 }
 
 async function unlockLedger(envelope, passphrase, purpose = 'vault') {
-  if (!envelope || envelope.format !== FORMAT || envelope.version !== 1 || envelope.purpose !== purpose
+  const device = envelope?.version === 2 && purpose === 'vault' && passphrase === null;
+  if (!envelope || envelope.format !== FORMAT || (!device && envelope.version !== 1) || envelope.purpose !== purpose
     || typeof envelope.rev !== 'string' || !/^[a-f0-9-]{36}$/.test(envelope.rev)) {
     throw new Error('対応していない暗号化データの形式です。');
   }
   const iv = decodeBytes(envelope.iv, 12);
-  decodeBytes(envelope.salt, 16);
+  if (!device) decodeBytes(envelope.salt, 16);
   const payload = decodeBytes(envelope.data);
   if (payload.length <= 16 || payload.length > MAX_PAYLOAD + 16) throw new Error('暗号化データのサイズに問題があります。');
-  const material = await deriveKey(passphrase, envelope.salt);
+  const material = device ? { key: envelope.key, device: true } : await deriveKey(passphrase, envelope.salt);
   let plaintext;
   try {
     plaintext = new Uint8Array(await crypto.subtle.decrypt(
-      { name: 'AES-GCM', iv, additionalData: aad(purpose, envelope.rev), tagLength: 128 },
+      { name: 'AES-GCM', iv, additionalData: aad(purpose, envelope.rev, envelope.version), tagLength: 128 },
       material.key, payload,
     ));
   } catch {
-    throw new Error('パスフレーズを確認してください。ファイルが破損している場合も復号できません。');
+    throw new Error(device ? 'このブラウザーの保存データを開けません。' : 'パスフレーズを確認してください。ファイルが破損している場合も復号できません。');
   }
   try {
     const raw = JSON.parse(decoder.decode(plaintext));
@@ -864,7 +991,12 @@ async function replaceVault(expectedRev, envelope) {
         } else if (envelope === null) {
           store.delete('vault');
         } else {
-          store.put(envelope, 'vault');
+          try {
+            store.put(envelope, 'vault');
+          } catch {
+            rejected = storageError();
+            transaction.abort();
+          }
         }
       };
       transaction.oncomplete = () => resolve();
@@ -875,12 +1007,13 @@ async function replaceVault(expectedRev, envelope) {
   }
 }
 
-return { RevisionConflict, checkPassphrase, deriveKey, sealLedger, unlockLedger, loadVault, replaceVault };
+return { RevisionConflict, checkPassphrase, deriveKey, makeDeviceKey, sealLedger, unlockLedger, loadVault, replaceVault };
 })();
 modules.views = (() => {
 const { APP, ACCENTS, ACCOUNT_TYPES, FREQUENCIES, KINDS, NAVIGATION, PALETTE } = modules.config;
 const { icon } = modules.icons;
-const { balances, budgetStatus, maps, monthEnd, monthTotals, purchaseForecast, recentMonths, scheduledRows, shiftMonth, validMonth } = modules.ledger;
+const { balances, budgetStatus, maps, monthEnd, monthTotals, purchaseForecast, recentMonths, scheduledRows, shiftMonth, validMonth,
+  shiftPay, paydays } = modules.ledger;
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g, character => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -950,27 +1083,27 @@ function renderShell(state) {
   const navLink = (item, css = 'nav-item', label = item.name) =>
     `<a class="${css}" href="#${item.id}" ${current.id === item.id && state.mode !== 'locked' ? 'aria-current="page"' : ''}>${icon(item.icon, css === 'nav-item' ? 18 : 19)}<span>${e(label)}</span></a>`;
   const menu = NAVIGATION.slice(0, 5);
-  const manage = NAVIGATION.slice(5);
+  const manage = NAVIGATION.filter(item => ['ledger', 'settings'].includes(item.id));
   document.querySelector('#sidebar').innerHTML = `${brand('')}<nav class="side-navigation" aria-label="メインメニュー">
-    <p class="nav-caption">家計簿</p><div class="nav-links">${menu.map(item => navLink(item)).join('')}</div>
-    <hr class="side-separator"><p class="nav-caption">管理</p><div class="nav-links">${manage.map(item => navLink(item)).join('')}</div>
+    <div class="nav-links">${menu.map(item => navLink(item)).join('')}</div>
+    <hr class="side-separator"><div class="nav-links">${manage.map(item => navLink(item)).join('')}</div>
     </nav><div class="side-bottom"><button class="privacy-card" type="button" data-action="privacy-info">${icon('shield', 19)}
-      <span><strong>この端末に保存</strong><small>暗号化ストレージ</small></span></button></div>`;
+      <span><strong>このブラウザーに保存</strong><small>${state.protected ? 'パスフレーズあり' : '端末内で暗号化'}</small></span></button></div>`;
   const mask = state.mask ? '金額を表示' : '金額を隠す';
   document.querySelector('#topbar').innerHTML = `<div class="breadcrumb">
     <span class="crumb-home">${e(title)}</span>${icon('right', 14)}<strong>${state.mode === 'locked' ? 'ロック中' : current.name}</strong></div>
     ${brand('top-mobile-brand')}
     <div class="top-actions">
       ${state.mode === 'demo' ? `<button class="chip-btn sample-btn" type="button" data-action="demo-info">${icon('flask', 14)}サンプル表示</button>` : ''}
-      ${state.mode === 'live' ? iconButton('家計簿をロック', 'lock', 'lock') : ''}
+      ${state.mode === 'live' && state.protected ? iconButton('データをロック', 'lock', 'lock') : ''}
       ${state.mode === 'locked' || state.mode === 'loading' ? '' : iconButton(mask, 'mask', state.mask ? 'eye-off' : 'eye', `aria-pressed="${state.mask}"`, 'privacy-toggle')}
-      ${state.mode === 'locked' || state.mode === 'loading' ? '' : button('取引を追加', 'new-tx', 'plus', '', 'primary')}
+      ${state.mode === 'locked' || state.mode === 'loading' ? '' : button('支出を追加', 'batch-spending', 'plus', '', 'primary')}
     </div>`;
-  const bottomLabels = { dashboard: 'ホーム', purchase: '購入計画', transactions: '取引', budgets: '予算' };
-  const mobileMore = NAVIGATION.filter(item => !Object.hasOwn(bottomLabels, item.id));
+  const bottomLabels = { dashboard: 'ホーム', shifts: 'バイト', spending: '支出', cards: 'カード', purchase: '目標' };
+  const mobileMore = NAVIGATION.filter(item => ['ledger', 'settings'].includes(item.id));
   document.querySelector('#bottom-nav').innerHTML = NAVIGATION.filter(item => Object.hasOwn(bottomLabels, item.id))
     .map(item => navLink(item, 'bottom-item', bottomLabels[item.id])).join('')
-    + `<button type="button" class="bottom-item ${mobileMore.includes(current) ? 'active' : ''}" data-action="mobile-menu" aria-haspopup="dialog">${icon('more', 20)}<span>その他</span></button>`;
+    + `<button type="button" class="bottom-item ${!Object.hasOwn(bottomLabels, current.id) ? 'active' : ''}" data-action="mobile-menu" aria-haspopup="dialog">${icon('more', 20)}<span>その他</span></button>`;
   document.querySelector('#mobile-menu').innerHTML = `<div class="inline space-between"><strong>メニュー</strong>${iconButton('閉じる', 'close-menu', 'close', '', 'clear tiny')}</div>
     <nav aria-label="その他のメニュー" class="nav-links">${mobileMore.map(item => navLink(item)).join('')}</nav>
     <div class="inline wrap section-gap">${button(mask, 'mask', state.mask ? 'eye-off' : 'eye', '', 'compact')}
@@ -1143,7 +1276,7 @@ function purchaseTiming(goal, month) {
 
 function dashPurchase(state) {
   const month = state.today.slice(0, 7);
-  const { goals } = purchaseForecast(state.ledger, month, state.ledger.purchaseAdjustments);
+  const { goals } = purchaseForecast(state.ledger, month, state.ledger.purchaseAdjustments, state.today);
   const first = goals[0];
   const summary = first && !state.mask
     ? first.name + ' ／ ' + purchaseTiming(first, month)
@@ -1164,7 +1297,8 @@ function dashboard(state) {
   const balanceMap = balances(ledger, isCurrent ? today : monthEnd(month));
   const totalBalance = [...balanceMap.values()].reduce((sum, value) => sum + value, 0);
   const rows = ledger.transactions.filter(row => row.date.startsWith(month)).sort(recent).slice(0, 4);
-  return `${heading('ダッシュボード', dateLabel(today), period(state))}
+  return `${heading('家計簿', dateLabel(today), period(state))}
+    <nav class="ledger-shortcuts" aria-label="家計簿の機能">${[['取引一覧', 'transactions'], ['予算管理', 'budgets'], ['口座管理', 'accounts'], ['定期取引', 'recurring'], ['レポート', 'reports']].map(([label, path]) => `<a class="btn compact" href="#${path}">${label}</a>`).join('')}</nav>
     ${dashPurchase(state)}
     <div class="kpi-grid">
       ${tile(isCurrent ? '総残高' : '月末の総残高', amount(totalBalance, state), 'wallet', 'balance', '全 ' + ledger.accounts.length + ' 口座の合計')}
@@ -1181,6 +1315,139 @@ function dashboard(state) {
       </section>
       ${dashBudget(state, budgetStatus(ledger, month, totals), refs)}
     </div>`;
+}
+
+const plannerLink = (text, page, style = '') => `<a class="btn ${style}" href="#${page}">${e(text)}</a>`;
+const timeLabel = minutes => Math.floor(minutes / 60) + '時間' + (minutes % 60 ? minutes % 60 + '分' : '');
+const shiftRange = row => row.start + '〜' + (row.end < row.start ? '翌' : '') + row.end;
+const billOrder = (a, b) => a.date.localeCompare(b.date);
+
+function quickSpending(state) {
+  return `<section class="panel planner-quick" aria-labelledby="quick-title">
+    <div class="panel-head"><div><h2 id="quick-title">クイック追加</h2><p>押すと今日の支出に追加されます。</p></div>
+      ${button('編集', 'edit-quick', 'edit', '', 'compact')}</div>
+    ${state.ledger.student.quick.length ? `<div class="quick-grid">${state.ledger.student.quick.map(row =>
+      `<button type="button" class="quick-preset" data-action="use-quick" ${escValue('id', row.id)} ${state.mask ? 'disabled' : ''}>
+      <span>${e(row.name)}</span><strong class="numeric">${amount(row.amount, state)}</strong>${icon('plus', 17)}</button>`).join('')}</div>`
+      : '<p class="small muted">よく使う支出を登録できます。</p>'}
+  </section>`;
+}
+
+function studentHome(state) {
+  const { student } = state.ledger;
+  const month = state.today.slice(0, 7);
+  const pay = paydays(student).find(row => row.date >= state.today);
+  const upcoming = student.shifts.filter(row => row.date >= state.today).sort(billOrder).slice(0, 4);
+  const spent = monthTotals(state.ledger.transactions, month).expense;
+  const pending = student.bills.filter(row => !row.paid).sort(billOrder);
+  const nextBill = pending[0];
+  const goal = purchaseForecast(state.ledger, month, state.ledger.purchaseAdjustments, state.today).goals[0];
+  return `<div class="student-home">
+    ${heading('今月の予定', dateLabel(state.today), state.mode === 'demo'
+      ? button(state.hasVault ? '自分のデータを開く' : 'このブラウザーで始める', 'personal', 'plus', '', 'primary') : '')}
+    <section class="pay-spread" aria-labelledby="pay-hero-title">
+      <div class="pay-cover"><div class="pay-cover-heading">${icon('calendar', 20)}<h2 id="pay-hero-title">次の給料日</h2></div>
+        ${pay ? `<p class="pay-date">${dateLabel(pay.date)}</p><strong class="pay-total numeric">${amount(pay.amount, state)}</strong>
+          <p class="pay-note">登録済みシフト ${pay.count}回分の見込み</p>`
+          : `<p class="pay-date">${student.job ? 'シフトを入れよう' : 'まずは時給と給料日'}</p>
+            <p class="pay-note">シフトを登録すると、給料日ごとの見込みが分かります。</p>`}
+        ${student.job ? '' : button('バイトを設定', 'edit-job', 'plus', '', 'pay-link')}</div>
+      <div class="pay-week"><div class="panel-head"><h2>これからのシフト</h2>${plannerLink('カレンダー', 'shifts', 'compact')}</div>
+        ${upcoming.length ? `<ul class="planner-list" role="list">${upcoming.map(row =>
+          `<li><span>${dateLabel(row.date)}</span><strong>${shiftRange(row)}</strong></li>`).join('')}</ul>`
+          : '<p class="small muted">今後のシフトはここに表示されます。</p>'}</div>
+    </section>
+    ${quickSpending(state)}
+    <section class="panel planner-overview" aria-label="支出、カード、欲しいもの">
+      <a href="#spending"><span>${icon('wallet', 20)} 今月使った額</span><strong class="numeric">${amount(spent, state)}</strong><small>支出の記録</small></a>
+      <a href="#cards"><span>${icon('card', 20)} 次のカード支払い</span><strong class="numeric">${nextBill ? amount(nextBill.amount, state) : '予定なし'}</strong><small>${nextBill ? dateLabel(nextBill.date) + (nextBill.date < state.today ? ' 支払日を超過' : '') : '明細の合計を記録'}</small></a>
+      <a href="#purchase"><span>${icon('gift', 20)} 欲しいもの</span><strong>${goal && !state.mask ? e(goal.name) : '購入計画'}</strong><small>${goal && !state.mask ? purchaseTiming(goal, month) : '買える時期を確認'}</small></a>
+    </section>
+    </div>`;
+}
+
+function shiftsView(state) {
+  const { job, shifts } = state.ledger.student;
+  const month = state.month;
+  const selected = state.shiftDay?.startsWith(month) ? state.shiftDay : state.today.startsWith(month) ? state.today : month + '-01';
+  const startWeek = new Date(month + '-01T00:00:00Z').getUTCDay();
+  const days = Number(monthEnd(month).slice(8));
+  const byDate = new Map();
+  for (const row of shifts) {
+    if (!row.date.startsWith(month)) continue;
+    const list = byDate.get(row.date) ?? [];
+    list.push(row);
+    byDate.set(row.date, list);
+  }
+  const dayRows = (byDate.get(selected) ?? []).sort((a, b) => a.start.localeCompare(b.start));
+  const schedule = `<div class="shift-calendar" aria-label="シフトカレンダー">
+    ${['日', '月', '火', '水', '木', '金', '土'].map(day => `<span class="calendar-weekday">${day}</span>`).join('')}
+    ${'<span aria-hidden="true"></span>'.repeat(startWeek)}
+    ${Array.from({ length: days }, (_, index) => {
+      const date = month + '-' + String(index + 1).padStart(2, '0');
+      const rows = byDate.get(date) ?? [];
+      const row = rows.reduce((first, item) => !first || item.start < first.start ? item : first, null);
+      return `<button type="button" class="calendar-day ${row ? 'has-shift' : ''}" data-action="select-shift-date" data-date="${date}"
+        aria-pressed="${date === selected}" ${date === state.today ? 'aria-current="date"' : ''}
+        aria-label="${dateLabel(date)}${row ? ' シフト' + rows.length + '件' : ''}">
+        <span>${index + 1}</span>${row ? `<small>${row.start}${rows.length > 1 ? '+' : ''}</small>` : ''}</button>`;
+    }).join('')}</div>`;
+  const payroll = paydays(state.ledger.student);
+  const paydayRows = payroll.filter(row => row.date.startsWith(month));
+  const next = payroll.find(row => row.date >= state.today);
+  return `${heading('バイト', job ? job.name : '時給と給料日を設定して、カレンダーにシフトを入れましょう。',
+    period(state) + button(job ? '時給・給料日の設定' : 'バイトを設定', 'edit-job', 'settings', '', job ? '' : 'primary'))}
+    <div class="student-columns">
+      <section class="panel calendar-panel"><div class="panel-head"><h2>${monthLabel(month)}のシフト</h2>
+      ${job ? button('シフトを追加', 'add-shift', 'plus', escValue('date', selected) + ' aria-label="' + dateLabel(selected) + 'のシフトを追加"', 'primary compact') : ''}</div>${schedule}</section>
+      <div class="stack">
+        <section class="panel"><div class="panel-head"><h2>${dateLabel(selected)}</h2></div>
+          ${dayRows.length ? `<ul class="planner-list shift-list" role="list">${dayRows.map(row =>
+            `<li><span><strong>${shiftRange(row)}</strong><small>${row.breakMinutes ? '休憩 ' + row.breakMinutes + '分' : '休憩なし'}</small></span>
+              <span class="numeric">${amount(shiftPay(row, job).amount, state)}</span>
+              ${iconButton('シフトを編集', 'edit-shift', 'edit', escValue('id', row.id), 'clear')}</li>`).join('')}</ul>`
+            : '<p class="small muted">この日のシフトはありません。</p>'}</section>
+        <section class="panel"><div class="panel-head"><div><h2>${monthLabel(month)}の給料見込み</h2>
+          <p>登録したシフトから計算した控除前の金額です。</p></div></div>
+          ${paydayRows.length ? `<ul class="planner-list" role="list">${paydayRows.map(row =>
+            `<li><span>${shortDate(row.date)}<small>${row.count}回・${timeLabel(row.minutes)}</small></span><strong class="numeric">${amount(row.amount, state)}</strong></li>`).join('')}</ul>`
+            : '<p class="small muted">この月の入金見込みはありません。</p>'}
+          ${next && !next.date.startsWith(month) ? `<p class="small section-gap">次の給料日 ${dateLabel(next.date)} <strong class="numeric">${amount(next.amount, state)}</strong></p>` : ''}
+        </section>
+      </div></div>`;
+}
+
+function spendingView(state) {
+  const refs = maps(state.ledger);
+  const rows = state.ledger.transactions.filter(row => row.date.startsWith(state.month) && row.kind === 'expense').sort(recent);
+  const total = monthTotals(state.ledger.transactions, state.month).expense;
+  return `${heading('支出', '日々の買い物をまとめて記録できます。', period(state) + button('まとめて入力', 'batch-spending', 'plus', '', 'primary'))}
+    <div class="stack">${quickSpending(state)}
+      <section class="panel"><div class="panel-head"><div><h2>${monthLabel(state.month)}に使った額</h2>
+      <strong class="planner-amount numeric">${amount(total, state)}</strong></div>${button('詳細に入力', 'new-tx', 'edit', '', 'compact')}</div>
+      ${rows.length ? `<div class="records">${rows.slice(0, 12).map(row => compactRecord(row, state, refs)).join('')}</div>`
+        : '<p class="small muted">この月の支出はまだありません。</p>'}
+      <div class="section-gap">${routeLink('家計簿の取引一覧', 'transactions')}</div></section></div>`;
+}
+
+function cardsView(state) {
+  const bills = state.ledger.student.bills;
+  const month = state.month;
+  const rows = bills.filter(row => row.date.startsWith(month)).sort(billOrder);
+  const unpaid = rows.filter(row => !row.paid).reduce((sum, row) => sum + row.amount, 0);
+  const next = bills.filter(row => !row.paid).sort(billOrder)[0];
+  return `${heading('カードの支払い', 'カード会社の明細を見て、支払日と合計を入力します。',
+    period(state) + button('支払いを追加', 'add-bill', 'plus', '', 'primary'))}
+    <section class="panel"><div class="panel-head"><div><h2>${monthLabel(month)}の未払い</h2><strong class="planner-amount numeric">${amount(unpaid, state)}</strong></div>
+    ${next && !next.date.startsWith(month) ? `<div class="card-next"><strong>${e(next.name)} ${amount(next.amount, state)}</strong>
+      <small>${dateLabel(next.date)}${next.date < state.today ? ' 支払日を超過' : ' 支払予定'}</small>
+      ${button('支払月を見る', 'show-bill-month', 'calendar', escValue('date', next.date), 'compact')}</div>` : ''}</div>
+    ${rows.length ? `<ul class="planner-list bills-list" role="list">${rows.map(row => `<li>
+      <div><strong>${e(row.name)}</strong><small>${dateLabel(row.date)} ${row.paid ? '支払い済み' : row.date < state.today ? '支払日を過ぎています' : '支払予定'}</small></div>
+      <strong class="numeric">${amount(row.amount, state)}</strong><div class="inline wrap">
+      ${button(row.paid ? '未払いに戻す' : '支払い済みにする', 'toggle-bill', row.paid ? 'repeat' : 'check', escValue('id', row.id), 'compact')}
+      ${iconButton('支払いを編集', 'edit-bill', 'edit', escValue('id', row.id), 'clear')}</div></li>`).join('')}</ul>`
+      : '<p class="small muted">この月の支払い予定はありません。</p>'}</section>`;
 }
 
 function selectOptions(options, selected) {
@@ -1333,7 +1600,7 @@ function goalRows(state, month, baseline) {
   const baselineById = new Map(baseline.map(goal => [goal.id, goal]));
   const goals = simulation ? purchaseForecast({
     ...state.ledger, purchaseGoals: simulation.order.map(id => baselineById.get(id)),
-  }, month, simulation.adjustments).goals : baseline;
+  }, month, simulation.adjustments, state.today).goals : baseline;
   const date = goal => state.mask ? '非表示' : e(purchaseTiming(goal, month));
   return goals.map((goal, index) => {
     const name = `<div class="purchase-goal-name"><h3>${e(goal.name)}</h3><span class="numeric">${amount(goal.amount, state)}</span></div>`;
@@ -1355,7 +1622,7 @@ function purchase(state) {
   const { ledger } = state;
   const month = state.today.slice(0, 7);
   const plan = ledger.purchasePlan;
-  const { monthly, stale, goals } = purchaseForecast(ledger, month, ledger.purchaseAdjustments);
+  const { monthly, stale, goals } = purchaseForecast(ledger, month, ledger.purchaseAdjustments, state.today);
   const live = state.mode === 'live';
   const simulating = Boolean(state.simulation);
   const editPlan = button(plan ? '購入予算を編集' : '購入予算を設定', 'edit-purchase-plan', plan ? 'edit' : 'plus');
@@ -1363,7 +1630,7 @@ function purchase(state) {
   const startSimulation = plan && !stale && goals.length
     ? button(live ? 'シミュレーション' : 'シミュレーションを試す', 'open-simulation', 'chart', '', 'primary') : '';
   const activeCount = ledger.purchaseAdjustments.filter(row => row.month >= month).length;
-  return `${heading('購入計画', monthLabel(month) + '時点の購入予定を、入力した予算と資金から見積もります。',
+  return `${heading('欲しいもの', monthLabel(month) + '時点の購入予定を、入力した予算と資金から見積もります。',
     simulating ? (live && stale ? editPlan : '') : startSimulation + (live ? editPlan : button('自分の購入計画を作る', 'edit-purchase-plan', 'plus')))}
     ${simulating ? simulationPanel(state, month) : ''}
     <div class="purchase-grid">
@@ -1380,10 +1647,11 @@ function purchase(state) {
           <strong class="numeric">${amount(Math.max(0, monthly), state)}</strong>
         </div>
         <dl class="purchase-breakdown">${[
-          ['手取り見込み', plan.income], ['固定費', plan.fixed], ['生活費', plan.living], ['毎月確保する貯金', plan.saving],
+          [plan.linkStudent ? '毎月のその他の収入' : '手取り見込み', plan.income], ['固定費', plan.fixed], ['生活費', plan.living], ['毎月確保する貯金', plan.saving],
           [monthLabel(plan.baseMonth) + 'の購入資金', plan.available],
         ].map(([label, value]) => `<div><dt>${e(label)}</dt><dd class="numeric">${amount(value, state)}</dd></div>`).join('')}</dl>
-        ${!state.mask && monthly < 0 ? notice('手取りに対して毎月 ' + amount(-monthly, state) + ' 不足しています。', 'warning') : ''}
+        ${plan.linkStudent ? '<p class="form-hint section-gap">明日以降のバイト給料と未払いのカード代を考慮しています。</p>' : ''}
+        ${!state.mask && monthly < 0 && !plan.linkStudent ? notice('手取りに対して毎月 ' + amount(-monthly, state) + ' 不足しています。', 'warning') : ''}
         ${stale ? notice('今月使える購入資金を入力し直すと、購入予定月を更新できます。', 'warning') : ''}`
           : empty('wallet', '購入予算は未設定です', '毎月の手取り、支出、貯金と、今使える購入資金を入力してください。', '', true)}
       </section>
@@ -1463,16 +1731,16 @@ function settings(state) {
   const showSample = live || state.hasVault;
   return `${heading('設定', '表示、カテゴリ、データの保存方法を管理します。')}
     <div class="stack">
-      <aside class="settings-privacy">${icon('shield', 21)}<div><strong>端末内の暗号化保存</strong>
-      <p>家計簿データは、お使いのブラウザー内で暗号化して保存されます。機種変更やブラウザーの初期化に備えて、暗号化バックアップを保存できます。</p></div></aside>
+      <aside class="settings-privacy">${icon('shield', 21)}<div><strong>このブラウザーに保存</strong>
+      <p>データはブラウザー内で暗号化します。パスフレーズを設定すると、開くときに入力が必要になります。</p></div></aside>
       <div class="two-cols"><div class="stack"><section class="panel settings-panel"><div class="panel-head"><h2>表示とプライバシー</h2></div>
         ${settingRow('palette', '家計簿名とテーマ', '表示名・アクセント色・起動時の画面', button('変更', 'appearance', '', '', 'compact'))}
         ${settingRow('eye', '金額の表示', state.mask ? '表示をマスクしています' : '金額を表示しています', button(state.mask ? '表示する' : '隠す', 'mask', '', `aria-pressed="${state.mask}"`, 'compact'))}
-        ${settingRow('lock', 'パスフレーズ', live ? '保存用のパスフレーズを変更' : '12文字以上のパスフレーズで暗号化', button(live ? '変更' : '自分の家計簿を開く', live ? 'change-pass' : 'personal', '', '', 'compact'))}
+        ${settingRow('lock', 'パスフレーズ', state.protected ? '入力して開く' : 'このブラウザーでそのまま開く', button(live ? state.protected ? '変更・解除' : '設定する' : '自分のデータを開く', live ? 'change-pass' : 'personal', '', '', 'compact'))}
         ${showSample ? settingRow('flask', 'サンプル家計簿', 'サンプルデータで機能を確認', button(live ? '表示' : '自分の家計簿', live ? 'view-demo' : 'personal', '', '', 'compact')) : ''}
       </section>
       <section class="panel settings-panel"><div class="panel-head"><h2>データ管理</h2></div>
-        ${settingRow('download', '暗号化バックアップ', '取引・予算・購入計画・設定をまとめて保存', button('ダウンロード', 'backup-export', '', live ? '' : 'disabled', 'compact'))}
+        ${settingRow('download', '暗号化バックアップ', 'シフト、支払い、家計簿、購入計画をまとめて保存', button('ダウンロード', 'backup-export', '', live ? '' : 'disabled', 'compact'))}
         ${settingRow('upload', 'バックアップの復元', '暗号化ファイルとパスフレーズから復元', button('ファイルを選択', 'backup-import', '', '', 'compact'))}
         ${settingRow('file', '取引CSV', '記録の取り込み・平文CSVでの書き出し', `<div class="inline wrap">${button('取込', 'csv-import', '', '', 'compact')}${button('出力', 'csv-export-all', '', state.mask ? 'disabled' : '', 'compact')}</div>`)}
         ${live ? settingRow('trash', 'この端末の家計簿を削除', '保存済みの家計簿を消去', button('削除', 'erase-ledger', '', '', 'compact danger')) : ''}
@@ -1489,8 +1757,8 @@ function settings(state) {
     </div>`;
 }
 
-function passInput(label, name, autocomplete = 'current-password') {
-  return `<label class="field"><span>${e(label)}</span><input type="password" name="${name}" autocomplete="${autocomplete}" maxlength="512" required></label>`;
+function passInput(label, name, autocomplete = 'current-password', optional = false) {
+  return `<label class="field"><span>${e(label)}</span><input type="password" name="${name}" autocomplete="${autocomplete}" maxlength="512" ${optional ? '' : 'required'}></label>`;
 }
 
 function locked(state) {
@@ -1505,7 +1773,8 @@ function locked(state) {
 
 function renderMain(state) {
   const main = document.querySelector('#main');
-  const views = { dashboard, purchase, transactions, budgets, reports, accounts, recurring, settings };
+  const views = { dashboard: studentHome, shifts: shiftsView, spending: spendingView, cards: cardsView,
+    ledger: dashboard, purchase, transactions, budgets, reports, accounts, recurring, settings };
   if (state.mode === 'loading') main.innerHTML = '<section class="panel unlock" role="status">家計簿を読み込んでいます…</section>';
   else if (state.mode === 'locked') main.innerHTML = locked(state);
   else main.innerHTML = (state.bootIssue ? notice(state.bootIssue, 'warning') : '') + views[state.view](state);
@@ -1668,14 +1937,81 @@ function purchasePlanDialog(state, month) {
   const plan = state.ledger.purchasePlan;
   return wrapper(plan ? '購入予算を編集' : '購入予算を設定', form('purchase-plan',
     '<div class="form-row">'
-    + label('毎月の手取り見込み', moneyInput(plan?.income ?? '', 'income'))
+    + label('毎月の手取り見込み', moneyInput(plan?.income ?? 0, 'income'), '下でバイト代を反映する場合は、バイト以外の収入を入力')
     + label('毎月の固定費', moneyInput(plan?.fixed ?? 0, 'fixed'), '家賃、通信費など')
     + label('毎月の生活費', moneyInput(plan?.living ?? 0, 'living'), '食費、日用品など')
     + label('毎月確保する貯金', moneyInput(plan?.saving ?? 0, 'saving'), '購入用とは別に取り分ける金額')
     + '</div>'
     + label('今使える購入資金', moneyInput(plan?.baseMonth === month ? plan.available : plan ? '' : 0, 'available'),
-      '今月分も含め、すでに購入に回せる貯金や予算の合計です。毎月の購入予算は翌月から加算します。'),
+      '今月分も含め、すでに購入に回せる貯金や予算の合計です。毎月の購入予算は翌月から加算します。')
+    + `<label class="check-label"><input type="checkbox" name="linkStudent" ${plan?.linkStudent ? 'checked' : ''}>
+      <span>明日以降のバイト給料と未払いのカード代を予定に反映する</span></label>`,
     actions(submit('保存する', 'primary', 'check'))), monthLabel(month) + 'の購入資金');
+}
+
+function jobDialog(state) {
+  const job = state.ledger.student.job;
+  return wrapper('バイトの設定', form('job',
+    label('勤務先', input('name', job?.name ?? '', 'maxlength="36" placeholder="例　駅前カフェ" required'))
+    + `<div class="form-row">${label('時給', moneyInput(job?.rate ?? '', 'rate'))}
+      ${label('深夜の時給', input('nightRate', job?.nightRate ?? '', 'type="text" inputmode="numeric" maxlength="8" placeholder="時給の1.25倍"'),
+        '空欄なら時給の1.25倍。22時〜翌5時に適用します。')}</div>`
+    + `<div class="form-row">${label('締め日', input('cutoff', job?.cutoff ?? 31, 'type="number" min="1" max="31" required'), '31日は月末扱い')}
+      ${label('支払日', input('payDay', job?.payDay ?? 15, 'type="number" min="1" max="31" required'))}</div>`
+    + label('支払月', select('nextMonth', [['next', '翌月'], ['same', '当月']], job?.nextMonth === false ? 'same' : 'next'),
+      '支払日が短い月は月末扱い。当月でも締め日より前なら翌月扱い。')
+    + '<p class="form-hint">時給の変更は登録済みのシフトにも反映します。</p>',
+    actions(submit('保存する', 'primary', 'check'))));
+}
+
+function shiftDialog(state, modal) {
+  const row = modal.row;
+  return wrapper(row ? 'シフトを編集' : 'シフトを追加', form('shift',
+    label('勤務日', input('date', row?.date ?? modal.date, `type="date" ${DATE_LIMITS} required`))
+    + `<div class="form-row">${label('開始', input('start', row?.start ?? '17:00', 'type="time" required'))}
+    ${label('終了', input('end', row?.end ?? '21:00', 'type="time" required'), '開始より早い時刻は翌日になります。')}</div>`
+    + `<div class="form-row">${label('休憩（分）', input('breakMinutes', row?.breakMinutes ?? 0, 'type="number" min="0" max="1438" required'))}
+    ${label('休憩の開始', input('breakStart', row?.breakStart ?? '', 'type="time"'), '休憩があるときに入力')}</div>`,
+    actions(submit('保存する', 'primary', 'check'), 'キャンセル', row
+      ? button('削除', 'delete-shift', 'trash', escValue('id', row.id), 'danger-text ghost left-action') : '')), state.ledger.student.job.name);
+}
+
+function billDialog(modal) {
+  const row = modal.row;
+  return wrapper(row ? 'カードの支払いを編集' : 'カードの支払いを追加', form('card-bill',
+    label('カードの呼び名', input('name', row?.name ?? '', 'maxlength="36" placeholder="例　メインカード" required'))
+    + `<div class="form-row">${label('支払日', input('date', row?.date ?? modal.date, `type="date" ${DATE_LIMITS} required`))}
+    ${label('明細の合計', moneyInput(row?.amount ?? ''))}</div>`
+    + `<label class="check-label"><input type="checkbox" name="paid" ${row?.paid ? 'checked' : ''}><span>支払い済み</span></label>`,
+    actions(submit('保存する', 'primary', 'check'), 'キャンセル', row
+      ? button('削除', 'delete-bill', 'trash', escValue('id', row.id), 'danger-text ghost left-action') : '')));
+}
+
+function batchDialog(state, modal) {
+  const accounts = state.ledger.accounts.filter(row => !row.archived);
+  const defaultAccount = accounts.find(row => row.type === 'cash') ?? accounts[0];
+  return wrapper('支出をまとめて入力', form('spending-batch',
+    `<div class="form-row">${label('日付', input('date', modal.date, `type="date" ${DATE_LIMITS} required`))}
+    ${label('支払った口座', select('account', accounts.map(row => [row.id, row.name]), defaultAccount?.id, 'required'))}</div>`
+    + label('金額とメモ', '<textarea name="lines" rows="5" maxlength="8000" placeholder="550 昼ごはん&#10;180 飲み物" required></textarea>',
+      '1行につき1件。金額を先に書き、空白を入れてメモを書けます。合計を1行で入力することもできます。'),
+    actions(submit('まとめて記録', 'primary', 'check'))));
+}
+
+function quickDialog(state) {
+  const values = state.ledger.student.quick.map(row => row.amount + ' ' + row.name).join('\n');
+  return wrapper('クイック追加を編集', form('quick-presets',
+    label('金額と名前', `<textarea name="lines" rows="6" maxlength="350" placeholder="150 飲み物">${e(values)}</textarea>`,
+      '1行に1件ずつ、最大6件。金額、空白、名前の順に入力します。空欄で保存するとすべて外します。'),
+    actions(submit('保存する', 'primary', 'check'))));
+}
+
+function backupPasswordDialog() {
+  return wrapper('バックアップのパスフレーズ', form('backup-password',
+    passInput('パスフレーズ（12文字以上）', 'passphrase', 'new-password')
+    + passInput('パスフレーズの確認', 'repeat', 'new-password')
+    + '<p class="form-hint">このファイルを復元するときに使います。</p>',
+    actions(submit('ダウンロード', 'primary', 'download'))));
 }
 
 function purchaseGoalDialog(modal) {
@@ -1705,18 +2041,19 @@ function appearance(state) {
   return wrapper('表示のカスタマイズ', form('appearance',
     label('家計簿の名前', input('title', state.ledger.title, 'type="text" maxlength="32" required'))
     + `<div class="form-row">${label('アクセント色', select('accent', Object.entries(ACCENTS).map(([key, value]) => [key, value.label]), current.accent))}
-    ${label('はじめに開く画面', select('startView', [['dashboard', 'ダッシュボード'], ['purchase', '購入計画'], ['transactions', '取引一覧']], current.startView))}</div>`,
+    ${label('はじめに開く画面', select('startView', [['dashboard', 'ホーム'], ['shifts', 'バイト'], ['spending', '支出'], ['cards', 'カード'], ['purchase', '欲しいもの'], ['ledger', '家計簿'], ['transactions', '取引一覧']], current.startView))}</div>`,
     actions(submit('保存する', 'primary', 'check'))));
 }
 
 function passSetup(modal) {
-  return wrapper('自分の家計簿を作成', form('setup',
-    notice('パスフレーズで家計簿を暗号化し、このブラウザーに保存します。パスフレーズは安全な場所に保管してください。', '', 'shield')
-    + passInput('パスフレーズ（12文字以上）', 'passphrase', 'new-password')
-    + passInput('パスフレーズの確認', 'repeat', 'new-password')
-    + '<p class="form-hint">パスフレーズを忘れると、保存した家計簿を開けなくなります。</p>',
-    modal.pending ? simpleActions(button('入力に戻る', 'back-to-draft', '', '', 'ghost'), submit('作成して保存', 'primary', 'lock'))
-      : actions(submit('家計簿を作成', 'primary', 'lock'))));
+  return wrapper('このブラウザーで始める', form('setup',
+    '<p class="small">入力したデータは、このブラウザーに保存します。あとから設定でパスフレーズを追加できます。</p>'
+    + '<details class="details-form"><summary>パスフレーズも設定する</summary><div class="stack-sm">'
+    + passInput('パスフレーズ（12文字以上）', 'passphrase', 'new-password', true)
+    + passInput('パスフレーズの確認', 'repeat', 'new-password', true)
+    + '</div></details>',
+    modal.pending ? simpleActions(button('入力に戻る', 'back-to-draft', '', '', 'ghost'), submit('始めて記録する', 'primary', 'check'))
+      : actions(submit('始める', 'primary', 'check'))));
 }
 
 function csvPreview(state, modal) {
@@ -1746,28 +2083,35 @@ function dialogHTML(state, modal) {
     case 'purchase-plan': return purchasePlanDialog(state, modal.month);
     case 'purchase-goal': return purchaseGoalDialog(modal);
     case 'purchase-adjustment': return purchaseAdjustmentDialog(modal);
+    case 'job': return jobDialog(state);
+    case 'shift': return shiftDialog(state, modal);
+    case 'card-bill': return billDialog(modal);
+    case 'spending-batch': return batchDialog(state, modal);
+    case 'quick-presets': return quickDialog(state);
+    case 'backup-password': return backupPasswordDialog();
     case 'appearance': return appearance(state);
     case 'setup': return passSetup(modal);
     case 'demo-info': return wrapper('サンプル家計簿', `<div class="stack-sm">
-      <p class="small">サンプルの取引、予算、口座で画面を確認できます。自分の家計簿を開くと、あなたの取引を記録できます。</p>
+      <p class="small">サンプルのシフトや支払いで画面を確認できます。自分のデータを使うときは、このブラウザーで始められます。</p>
       ${simpleActions(button('サンプルを見る', 'close-dialog', '', '', 'ghost'), button(state.hasVault ? '自分の家計簿を開く' : '自分の家計簿を始める', 'personal', 'lock', '', 'primary'))}</div>`);
     case 'privacy': return wrapper('保存とプライバシー', `<div class="stack-sm">
       ${notice('家計簿データは、このブラウザー内に暗号化して保存します。', '', 'shield')}
-      <p class="small">ページを開き直すと、パスフレーズでの解除が必要です。別の端末で使うときは、設定から暗号化バックアップを書き出し、移動先で復元できます。</p>
-      ${simpleActions(button('閉じる', 'close-dialog', '', '', 'ghost'), state.mode === 'live' ? button('家計簿をロック', 'lock', 'lock', '', 'primary') : '')}</div>`);
+      <p class="small">パスフレーズを設定した場合は、開くときに入力が必要です。別の端末に移すときは、設定から暗号化バックアップを作成できます。</p>
+      ${simpleActions(button('閉じる', 'close-dialog', '', '', 'ghost'), state.mode === 'live' && state.protected ? button('データをロック', 'lock', 'lock', '', 'primary') : '')}</div>`);
     case 'month': return wrapper('表示月を変更', form('month',
       label('表示する年月', input('month', state.month, `type="month" ${MONTH_LIMITS} placeholder="2026-11" required`)),
       simpleActions(button('今月に戻る', 'current-month', 'calendar', '', 'ghost left-action'), submit('表示する'))));
     case 'confirm': return wrapper(modal.title, form('confirm', notice(modal.message, modal.danger ? 'warning' : '', modal.danger ? 'info' : 'check'),
       actions(submit(modal.label, modal.danger ? 'danger' : 'primary'))));
-    case 'pass-change': return wrapper('パスフレーズを変更', form('pass-change',
-      passInput('現在のパスフレーズ', 'current') + passInput('新しいパスフレーズ（12文字以上）', 'passphrase', 'new-password')
-      + passInput('新しいパスフレーズの確認', 'repeat', 'new-password')
-      + '<p class="form-hint">変更前に作ったバックアップは、その作成時のパスフレーズで開けます。</p>',
-      actions(submit('変更する', 'primary', 'key'))));
+    case 'pass-change': return wrapper(state.protected ? 'パスフレーズを変更' : 'パスフレーズを設定', form('pass-change',
+      (state.protected ? passInput('現在のパスフレーズ', 'current') : '') + passInput('新しいパスフレーズ（12文字以上）', 'passphrase', 'new-password', state.protected)
+      + passInput('新しいパスフレーズの確認', 'repeat', 'new-password', state.protected)
+      + (state.protected ? '<label class="check-label"><input type="checkbox" name="disablePass"><span>このブラウザーでは入力せずに開く</span></label>' : '')
+      + '<p class="form-hint">すでに作ったバックアップは、作成時のパスフレーズで開けます。</p>',
+      actions(submit('保存する', 'primary', 'key'))));
     case 'erase': return wrapper('端末の家計簿を削除', form('erase',
       notice('取引、口座、予算、購入計画、設定をこのブラウザーから削除します。復元には暗号化バックアップが必要です。', 'warning')
-      + passInput('現在のパスフレーズ', 'current')
+      + (state.protected ? passInput('現在のパスフレーズ', 'current') : '')
       + '<label class="check-label"><input type="checkbox" name="eraseConfirm" required><span>この端末の家計簿を削除します</span></label>',
       actions(submit('家計簿を削除', 'danger', 'trash'))));
     case 'backup-file': return wrapper('暗号化バックアップを復元', form('backup-file',
@@ -1782,8 +2126,12 @@ function dialogHTML(state, modal) {
       <tr><th scope="row">口座</th><td>${modal.restored.ledger.accounts.length} 件</td></tr>
       <tr><th scope="row">予算</th><td>${modal.restored.ledger.budgets.length} 件</td></tr>
       <tr><th scope="row">購入目標</th><td>${modal.restored.ledger.purchaseGoals.length} 件</td></tr>
-      <tr><th scope="row">仮収支</th><td>${modal.restored.ledger.purchaseAdjustments.length} 件</td></tr></tbody></table>`
-      + (state.mode === 'live' ? '<label class="check-label"><input type="checkbox" name="restoreConfirm" required><span>この端末の家計簿を置き換えます</span></label>' : ''),
+      <tr><th scope="row">仮収支</th><td>${modal.restored.ledger.purchaseAdjustments.length} 件</td></tr>
+      <tr><th scope="row">シフト</th><td>${modal.restored.ledger.student.shifts.length} 件</td></tr>
+      <tr><th scope="row">カード支払い</th><td>${modal.restored.ledger.student.bills.length} 件</td></tr></tbody></table>`
+      + (state.mode === 'live'
+        ? '<label class="check-label"><input type="checkbox" name="restoreConfirm" required><span>このブラウザーのデータを置き換えます</span></label>'
+        : '<label class="check-label"><input type="checkbox" name="deviceRestore"><span>復元後はこのブラウザーで入力せずに開く</span></label>'),
       actions(submit('復元する', state.mode === 'live' ? 'danger' : 'primary', 'upload'))));
     case 'csv-file': return wrapper('取引をCSVから取り込む', form('csv-file',
       label('取引CSV', '<input type="file" name="file" accept=".csv,text/csv" required>')
@@ -1815,9 +2163,10 @@ const { APP, ACCOUNT_TYPES, NAVIGATION } = modules.config;
 const { icon } = modules.icons;
 const { dialogHTML, emptyMovement, movementOptions, options, copyStats } = modules.dialogs;
 const { csvTemplate, exportCsv, previewCsv } = modules.csv;
-const { inputAmount, maps, newLedger, parseTags, scheduledRows, shiftMonth, todayISO, transactionFromSchedule, validDate, validMonth, validateLedger } = modules.ledger;
+const { inputAmount, maps, newLedger, parseTags, scheduledRows, shiftMonth, todayISO, transactionFromSchedule, validDate, validMonth,
+  validShift, validateLedger } = modules.ledger;
 const { sampleLedger } = modules.sample;
-const { deriveKey, loadVault, replaceVault, sealLedger, unlockLedger } = modules.vault;
+const { deriveKey, loadVault, makeDeviceKey, replaceVault, sealLedger, unlockLedger } = modules.vault;
 const { button, escValue, filteredTransactions, hydrate, iconButton, recordIcon, renderMain, renderShell, simulationChanged, transactionResults } = modules.views;
 
 const main = document.querySelector('#main');
@@ -1832,7 +2181,8 @@ const initialFilters = () => ({ query: '', scope: 'month', kind: '', category: '
 const getRoute = () => routeNames.has(location.hash.slice(1)) ? location.hash.slice(1) : '';
 const state = {
   mode: 'loading', ledger: sample, today, month: today.slice(0, 7), view: getRoute() || 'dashboard',
-  hasVault: false, mask: false, filters: initialFilters(), page: 1, reportRange: 6, bootIssue: '', simulation: null,
+  hasVault: false, protected: false, mask: false, filters: initialFilters(), page: 1, reportRange: 6,
+  bootIssue: '', simulation: null, shiftDay: null,
 };
 let material = null;
 let envelope = null;
@@ -1842,6 +2192,7 @@ let pendingUnlock = null;
 let busy = false;
 let sessionGeneration = 0;
 let lastDownload = null;
+let lastQuick = null;
 
 function render() {
   state.today = todayISO();
@@ -1945,6 +2296,8 @@ function leaveLive(mode) {
   state.ledger = sample;
   state.mode = mode;
   state.simulation = null;
+  state.shiftDay = null;
+  lastQuick = null;
   resetFilters();
   dismissToast();
   render();
@@ -1954,7 +2307,7 @@ function leaveLive(mode) {
 window.addEventListener('pagehide', () => {
   if (lastDownload) URL.revokeObjectURL(lastDownload);
   lastDownload = null;
-  if (state.mode === 'live') leaveLive('locked');
+  if (state.mode === 'live' && state.protected) leaveLive('locked');
   else {
     if (modal || pendingUnlock) {
       sessionGeneration++;
@@ -1970,14 +2323,37 @@ window.addEventListener('pagehide', () => {
 
 function requirePersonal(next = null) {
   if (state.mode === 'live') {
-    next?.();
-    return;
+    return next?.();
   }
   if (state.hasVault) {
-    leaveLive('locked');
-    pendingUnlock = next;
+    if (state.protected) {
+      leaveLive('locked');
+      pendingUnlock = next;
+    } else void reopenDevice(next);
   } else {
     present({ kind: 'setup', initial: newLedger(), next, pending: null });
+  }
+}
+
+async function reopenDevice(next) {
+  const generation = sessionGeneration;
+  busy = true;
+  try {
+    const saved = await loadVault();
+    if (!saved) throw new Error('保存したデータが見つかりません。ページを開き直してください。');
+    if (generation !== sessionGeneration) return;
+    if (saved.version === 1) {
+      state.protected = true;
+      leaveLive('locked');
+      pendingUnlock = next;
+      return;
+    }
+    const opened = await unlockLedger(saved, null);
+    if (generation === sessionGeneration) await activate(opened.ledger, opened.material, saved, next);
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    busy = false;
   }
 }
 
@@ -1986,6 +2362,7 @@ function activate(ledger, secret, saved, resume = null) {
   material = secret;
   envelope = saved;
   state.hasVault = true;
+  state.protected = !secret.device;
   state.ledger = ledger;
   state.simulation = null;
   state.mode = 'live';
@@ -1995,8 +2372,8 @@ function activate(ledger, secret, saved, resume = null) {
   resetFilters();
   closeDialog(false);
   render();
-  if (resume) resume();
-  else main.focus({ preventScroll: true });
+  if (resume) return resume();
+  main.focus({ preventScroll: true });
 }
 
 async function commit(mutator, secret = material) {
@@ -2012,6 +2389,7 @@ async function commit(mutator, secret = material) {
   state.ledger = verified;
   envelope = next;
   material = secret;
+  state.protected = !secret.device;
 }
 
 function done(message) {
@@ -2067,9 +2445,9 @@ function showFile(name, content, mime) {
   link.remove();
 }
 
-async function downloadBackup() {
-  if (state.mode !== 'live' || !material) return;
-  const payload = await sealLedger(state.ledger, material, 'backup');
+async function downloadBackup(secret = material) {
+  if (state.mode !== 'live' || !secret) return;
+  const payload = await sealLedger(state.ledger, secret, 'backup');
   showFile(APP.name + '-' + state.today + '.json', JSON.stringify(payload), 'application/json');
   notify('暗号化バックアップを書き出しました。');
 }
@@ -2191,9 +2569,136 @@ async function submitPurchasePlan(data, month) {
     living: readAmount('living', '生活費'),
     saving: readAmount('saving', '毎月確保する貯金'),
     available: readAmount('available', '今使える購入資金'),
+    linkStudent: data.has('linkStudent'),
   };
   await commit(ledger => { ledger.purchasePlan = purchasePlan; });
   done('購入予算を保存しました。');
+}
+
+function datedInput(data) {
+  const date = extractText(data, 'date');
+  if (!validDate(date)) throw new Error('日付を確認してください。');
+  return date;
+}
+
+function studentEntry(list, row) {
+  const index = list.findIndex(item => item.id === row.id);
+  if (index < 0) list.push(row);
+  else list[index] = row;
+}
+
+async function submitJob(data) {
+  const name = requiredText(data, 'name', '勤務先');
+  const rate = inputAmount(extractText(data, 'rate'));
+  const night = extractText(data, 'nightRate').trim();
+  const nightRate = night ? inputAmount(night) : null;
+  if (!rate || rate > 99999 || (night && (!nightRate || nightRate > 99999))) {
+    throw new Error('時給は1〜99,999円の整数で入力してください。');
+  }
+  const cutoff = Number(extractText(data, 'cutoff'));
+  const payDay = Number(extractText(data, 'payDay'));
+  const nextMonth = extractText(data, 'nextMonth') === 'next';
+  await commit(ledger => { ledger.student.job = { name, rate, nightRate, cutoff, payDay, nextMonth }; });
+  done('バイトの設定を保存しました。');
+}
+
+async function submitShift(data, modal) {
+  const date = datedInput(data);
+  const breakMinutes = Number(extractText(data, 'breakMinutes'));
+  const row = {
+    id: modal.row?.id ?? newId(), date, start: extractText(data, 'start'), end: extractText(data, 'end'),
+    breakStart: breakMinutes > 0 ? extractText(data, 'breakStart') : '', breakMinutes,
+  };
+  if (!validShift(row)) throw new Error('勤務の開始・終了と、勤務時間内の休憩を確認してください。');
+  await commit(ledger => studentEntry(ledger.student.shifts, row));
+  state.shiftDay = date;
+  state.month = date.slice(0, 7);
+  done('シフトを保存しました。');
+}
+
+async function submitCardBill(data, modal) {
+  const date = datedInput(data);
+  const name = requiredText(data, 'name', 'カードの呼び名');
+  const amount = inputAmount(extractText(data, 'amount'));
+  if (!amount) throw new Error('明細の合計を1〜999,999,999円の整数で入力してください。');
+  const row = { id: modal.row?.id ?? newId(), date, name, amount, paid: data.has('paid') };
+  await commit(ledger => studentEntry(ledger.student.bills, row));
+  state.month = date.slice(0, 7);
+  done('カードの支払いを保存しました。');
+}
+
+function readSpendingLines(value, max, namesRequired) {
+  const rows = [];
+  for (const [index, raw] of value.split(/\r?\n/u).entries()) {
+    const line = raw.trim();
+    if (!line) continue;
+    const [price, ...parts] = line.split(/\s+/u);
+    const amount = inputAmount(price.replace(/円$/u, ''));
+    const name = parts.join(' ');
+    if (!amount || name.length > (namesRequired ? 24 : 80) || (namesRequired && !name)) {
+      throw new Error((index + 1) + '行目の金額と' + (namesRequired ? '名前' : 'メモ') + 'を確認してください。');
+    }
+    rows.push({ name, amount });
+    if (rows.length > max) throw new Error('一度に入力できるのは' + max + '件までです。');
+  }
+  return rows;
+}
+
+function roughExpense(ledger, entry, date, account) {
+  const category = ledger.categories.find(row => row.id === 'other' && row.type === 'expense' && !row.archived)
+    ?? ledger.categories.find(row => row.type === 'expense' && !row.archived);
+  if (!category) throw new Error('設定で支出カテゴリを追加してください。');
+  if (!ledger.accounts.some(row => row.id === account && !row.archived)) throw new Error('家計簿に使える口座を追加してください。');
+  return { id: newId(), date, kind: 'expense', amount: entry.amount, title: entry.name || 'まとめた支出',
+    note: '', tags: [], account, to: '', category: category.id, scheduledKey: '' };
+}
+
+async function submitBatch(data) {
+  const date = datedInput(data);
+  const account = extractText(data, 'account');
+  const rows = readSpendingLines(extractText(data, 'lines'), 50, false);
+  if (!rows.length) throw new Error('支出の金額を入力してください。');
+  await commit(ledger => ledger.transactions.push(...rows.map(row => roughExpense(ledger, row, date, account))));
+  state.month = date.slice(0, 7);
+  done(rows.length + '件の支出を記録しました。');
+}
+
+async function submitQuick(data) {
+  const quick = readSpendingLines(extractText(data, 'lines'), 6, true).map(row => ({ ...row, id: newId() }));
+  await commit(ledger => { ledger.student.quick = quick; });
+  done('クイック追加を保存しました。');
+}
+
+async function directSave(task) {
+  busy = true;
+  try {
+    await task();
+  } catch (error) {
+    notify(error.message, true);
+  } finally {
+    busy = false;
+  }
+}
+
+async function useQuick(id) {
+  const preset = state.ledger.student.quick.find(row => row.id === id);
+  if (!preset || state.mask) return;
+  const generation = sessionGeneration;
+  await directSave(async () => {
+    let entry;
+    await commit(ledger => {
+      const cash = ledger.accounts.find(row => row.type === 'cash' && !row.archived);
+      const account = cash ?? ledger.accounts.find(row => row.type !== 'card' && !row.archived);
+      entry = roughExpense(ledger, preset, todayISO(), account?.id);
+      ledger.transactions.push(entry);
+    });
+    if (generation !== sessionGeneration) return;
+    lastQuick = entry.id;
+    render();
+    notify(preset.name + 'を今日の支出に記録しました。');
+    toast.insertAdjacentHTML('beforeend', button('取り消す', 'undo-quick', 'repeat', '', 'compact toast-undo'));
+    [...main.querySelectorAll('[data-action="use-quick"]')].find(control => control.dataset.id === id)?.focus({ preventScroll: true });
+  });
 }
 
 async function submitPurchaseGoal(data, editing) {
@@ -2362,6 +2867,14 @@ async function submitConfirm(item) {
         ledger.budgets = ledger.budgets.filter(row => row.month !== state.month || row.category !== key);
         message = '予算を削除しました。';
         break;
+      case 'delete-shift':
+        ledger.student.shifts = ledger.student.shifts.filter(row => row.id !== key);
+        message = 'シフトを削除しました。';
+        break;
+      case 'delete-bill':
+        ledger.student.bills = ledger.student.bills.filter(row => row.id !== key);
+        message = 'カードの支払いを削除しました。';
+        break;
       case 'delete-purchase-goal':
         ledger.purchaseGoals = ledger.purchaseGoals.filter(row => row.id !== key);
         message = '購入目標を削除しました。';
@@ -2418,22 +2931,28 @@ async function submitForm(type, data, activeModal) {
         return;
       }
       const opened = await unlockLedger(saved, extractText(data, 'passphrase'));
-      if (gen === sessionGeneration) activate(opened.ledger, opened.material, saved, pendingUnlock);
+      if (gen === sessionGeneration) await activate(opened.ledger, opened.material, saved, pendingUnlock);
       return;
     }
     case 'setup': {
       const gen = sessionGeneration;
-      const secret = await deriveKey(phrasePair(data));
+      const phrase = phrasePair(data);
+      const secret = phrase ? await deriveKey(phrase) : await makeDeviceKey();
       const initial = validateLedger(activeModal.initial);
       const saved = await sealLedger(initial, secret);
       if (gen !== sessionGeneration) return;
       await replaceVault(null, saved);
       if (gen !== sessionGeneration) return;
       if (activeModal.savedMonth) state.month = activeModal.savedMonth;
-      activate(initial, secret, saved, activeModal.next);
-      notify(activeModal.pending ? '家計簿を作成し、最初の取引を保存しました。' : '暗号化した家計簿を作成しました。');
+      await activate(initial, secret, saved, activeModal.next);
+      if (!activeModal.next) notify(activeModal.pending ? '最初の取引を保存しました。' : 'このブラウザーで記録を始められます。');
       return;
     }
+    case 'job': await submitJob(data); return;
+    case 'shift': await submitShift(data, activeModal); return;
+    case 'card-bill': await submitCardBill(data, activeModal); return;
+    case 'spending-batch': await submitBatch(data); return;
+    case 'quick-presets': await submitQuick(data); return;
     case 'tx':
     case 'rule': await submitMovement(data, activeModal); return;
     case 'account':
@@ -2456,19 +2975,23 @@ async function submitForm(type, data, activeModal) {
       return;
     }
     case 'pass-change': {
-      await unlockLedger(envelope, extractText(data, 'current'));
-      const next = await deriveKey(phrasePair(data));
+      if (state.protected) await unlockLedger(envelope, extractText(data, 'current'));
+      const phrase = phrasePair(data);
+      const disable = state.protected && data.has('disablePass');
+      if (disable && phrase) throw new Error('パスフレーズの入力欄を空にしてから保存してください。');
+      const next = disable ? await makeDeviceKey() : await deriveKey(phrase);
       await commit(() => {}, next);
-      done('パスフレーズを変更しました。');
+      done(disable ? '次回からこのブラウザーでそのまま開けます。' : 'パスフレーズを保存しました。');
       return;
     }
     case 'erase': {
       if (!data.has('eraseConfirm')) throw new Error('削除の確認が必要です。');
-      await unlockLedger(envelope, extractText(data, 'current'));
+      if (state.protected) await unlockLedger(envelope, extractText(data, 'current'));
       if (state.mode !== 'live' || !envelope) return;
       await replaceVault(envelope.rev, null);
       envelope = null;
       state.hasVault = false;
+      state.protected = false;
       leaveLive('demo');
       notify('このブラウザーの家計簿を削除しました。');
       return;
@@ -2481,6 +3004,10 @@ async function submitForm(type, data, activeModal) {
       if (modal === activeModal) present({ kind: 'backup-preview', restored });
       return;
     }
+    case 'backup-password':
+      await downloadBackup(await deriveKey(phrasePair(data)));
+      closeDialog();
+      return;
     case 'backup-apply': {
       const restore = activeModal.restored;
       if (state.mode === 'live') {
@@ -2490,11 +3017,12 @@ async function submitForm(type, data, activeModal) {
         done('バックアップから家計簿を復元しました。');
       } else {
         const gen = sessionGeneration;
-        const saved = await sealLedger(restore.ledger, restore.material);
+        const secret = data.has('deviceRestore') ? await makeDeviceKey() : restore.material;
+        const saved = await sealLedger(restore.ledger, secret);
         if (gen !== sessionGeneration) return;
         await replaceVault(null, saved);
         if (gen !== sessionGeneration) return;
-        activate(restore.ledger, restore.material, saved);
+        activate(restore.ledger, secret, saved);
         notify('バックアップから家計簿を復元しました。');
       }
       return;
@@ -2624,6 +3152,72 @@ main.addEventListener('toggle', event => {
 async function handleAction(element) {
   const { action, id, key } = element.dataset;
   switch (action) {
+    case 'edit-job':
+      if (!state.mask) requirePersonal(() => present({ kind: 'job' }));
+      else notify('金額を表示してから時給を編集してください。', true);
+      return;
+    case 'select-shift-date': {
+      const date = element.dataset.date;
+      if (!validDate(date) || !date.startsWith(state.month)) return;
+      state.shiftDay = date;
+      render();
+      main.querySelector('.calendar-day[aria-pressed="true"]')?.focus({ preventScroll: true });
+      return;
+    }
+    case 'add-shift':
+    case 'edit-shift':
+      requirePersonal(() => {
+        const date = element.dataset.date;
+        const row = state.ledger.student.shifts.find(item => item.id === id);
+        if (!state.ledger.student.job) present({ kind: 'job' });
+        else if (row || action === 'add-shift') present({ kind: 'shift', row, date: validDate(date) ? date : todayISO() });
+      });
+      return;
+    case 'add-bill':
+    case 'edit-bill':
+      if (state.mask) { notify('金額を表示してから支払いを編集してください。', true); return; }
+      requirePersonal(() => {
+        const row = state.ledger.student.bills.find(item => item.id === id);
+        const date = state.today.startsWith(state.month) ? state.today : state.month + '-01';
+        if (row || action === 'add-bill') present({ kind: 'card-bill', row, date });
+      });
+      return;
+    case 'delete-shift':
+    case 'delete-bill':
+      confirm(action === 'delete-shift' ? 'シフトを削除' : 'カードの支払いを削除', 'この記録を削除します。', '削除する', action, id, true);
+      return;
+    case 'show-bill-month': switchMonth(element.dataset.date.slice(0, 7)); return;
+    case 'toggle-bill':
+      requirePersonal(() => directSave(async () => {
+        const row = state.ledger.student.bills.find(item => item.id === id);
+        if (!row) return;
+        await commit(ledger => studentEntry(ledger.student.bills, { ...row, paid: !row.paid }));
+        done(row.paid ? '未払いに戻しました。' : '支払い済みにしました。');
+      }));
+      return;
+    case 'batch-spending':
+      if (state.mask) { notify('金額を表示してから支出を入力してください。', true); return; }
+      requirePersonal(() => {
+        const date = state.view !== 'spending' || state.today.startsWith(state.month) ? state.today : state.month + '-01';
+        present({ kind: 'spending-batch', date });
+      });
+      return;
+    case 'edit-quick':
+      if (state.mask) { notify('金額を表示してからクイック追加を編集してください。', true); return; }
+      requirePersonal(() => present({ kind: 'quick-presets' }));
+      return;
+    case 'use-quick':
+      if (state.mode === 'demo' && state.hasVault) requirePersonal();
+      else requirePersonal(() => useQuick(id));
+      return;
+    case 'undo-quick':
+      if (lastQuick && state.mode === 'live') await directSave(async () => {
+        const id = lastQuick;
+        await commit(ledger => { ledger.transactions = ledger.transactions.filter(row => row.id !== id); });
+        lastQuick = null;
+        done('直前のクイック追加を取り消しました。');
+      });
+      return;
     case 'mask':
       if (menu.open) menu.close();
       state.mask = !state.mask;
@@ -2778,13 +3372,14 @@ async function handleAction(element) {
     case 'demo-info': present({ kind: 'demo-info' }); return;
     case 'personal': requirePersonal(); return;
     case 'view-demo': leaveLive('demo'); main.focus({ preventScroll: true }); return;
-    case 'lock': leaveLive('locked'); return;
+    case 'lock': if (state.protected) leaveLive('locked'); return;
     case 'appearance': requirePersonal(() => present({ kind: 'appearance' })); return;
     case 'change-pass': requirePersonal(() => present({ kind: 'pass-change' })); return;
     case 'erase-ledger': requirePersonal(() => present({ kind: 'erase' })); return;
     case 'back-to-draft': if (modal?.pending) present(modal.pending); return;
     case 'form-kind': updateMovementKind(element); return;
     case 'backup-export':
+      if (material?.device) { present({ kind: 'backup-password' }); return; }
       busy = true;
       try { await downloadBackup(); } finally { busy = false; }
       return;
@@ -2840,7 +3435,11 @@ render();
 try {
   envelope = await loadVault();
   state.hasVault = Boolean(envelope);
-  state.mode = state.hasVault ? 'locked' : 'demo';
+  state.protected = envelope?.version === 1;
+  if (envelope?.version === 2) {
+    const opened = await unlockLedger(envelope, null);
+    activate(opened.ledger, opened.material, envelope);
+  } else state.mode = state.hasVault ? 'locked' : 'demo';
 } catch (error) {
   state.mode = 'demo';
   state.bootIssue = error.message;
